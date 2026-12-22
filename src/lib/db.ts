@@ -950,6 +950,25 @@ export async function upsertUser(userData: Omit<User, 'id' | 'createdAt' | 'upda
     return createUser(userData);
 }
 
+/**
+ * Stores the token of a fresh sign-in on the projects this user created, which use it to clone
+ * private repositories. A project used to keep the token from the day it was created, and its
+ * automatic deployments stopped once GitHub no longer accepted that one.
+ */
+export async function refreshProjectGitTokens(userId: string, accessToken: string): Promise<number> {
+    const { encrypt } = await import('@/lib/crypto');
+    const db = getDb();
+    const snapshot = await db.collection(Collections.PROJECTS).where('userId', '==', userId).get();
+    const withToken = snapshot.docs.filter((doc) => doc.data()?.githubToken);
+
+    for (let i = 0; i < withToken.length; i += 400) {
+        const batch = db.batch();
+        withToken.slice(i, i + 400).forEach((doc) => batch.update(doc.ref, { githubToken: encrypt(accessToken) }));
+        await batch.commit();
+    }
+    return withToken.length;
+}
+
 // ============= Team Operations =============
 
 export async function createTeam(

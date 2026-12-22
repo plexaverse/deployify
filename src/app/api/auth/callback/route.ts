@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { exchangeCodeForToken, getGitHubUser, getGitHubUserEmail } from '@/lib/github';
 import { createSessionToken } from '@/lib/auth';
-import { upsertUser } from '@/lib/db';
+import { refreshProjectGitTokens, upsertUser } from '@/lib/db';
 import { config } from '@/lib/config';
 import { logAuditEvent } from '@/lib/audit';
 import { buildCliCallbackUrl } from '@/lib/security/cli-callback';
@@ -56,6 +56,13 @@ export async function GET(request: NextRequest) {
             avatarUrl: githubUser.avatar_url,
             name: githubUser.name,
         });
+
+        try {
+            await refreshProjectGitTokens(user.id, accessToken);
+        } catch (e) {
+            // The old token usually still works, so signing in goes on.
+            console.error('Could not store the new GitHub token on the projects:', e);
+        }
 
         // Create session token
         const sessionToken = await createSessionToken(user, accessToken);
