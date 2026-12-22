@@ -23,6 +23,13 @@ interface RouteParams {
 
 // POST /api/projects/[id]/deploy - Trigger manual deployment
 export async function POST(request: NextRequest, { params }: RouteParams) {
+    // Held outside the try so the catch can finish the record off. Without this a throw
+    // after createDeployment (resolving env vars, generating the build config, submitting
+    // to Cloud Build) left the deployment stuck on 'queued' forever while the caller got a
+    // generic 500 - the deployment looked like it never triggered, and the real reason
+    // (e.g. "Failed to decrypt secret X") only existed in the server log.
+    let createdDeploymentId: string | null = null;
+
     try {
         const session = await getSession();
         const { id } = await params;
@@ -144,6 +151,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
             gitCommitMessage: commitMessage,
             gitCommitAuthor: commitAuthor,
         });
+        createdDeploymentId = deployment.id;
 
         // Log audit event
         await logAuditEvent(
@@ -351,8 +359,25 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         }
     } catch (error) {
         console.error('Error triggering deployment:', error);
+
+        const message = error instanceof Error ? error.message : 'Failed to trigger deployment';
+
+        // Mirror what the GitHub webhook path already does: close the record out with the
+        // real reason instead of leaving it queued. This is the project's own owner/member
+        // looking at their own deployment, so the message is theirs to see.
+        if (createdDeploymentId) {
+            try {
+                await updateDeployment(createdDeploymentId, {
+                    status: 'error',
+                    errorMessage: message,
+                });
+            } catch (updateError) {
+                console.error('Also failed to mark the deployment as errored:', updateError);
+            }
+        }
+
         return NextResponse.json(
-            { error: 'Failed to trigger deployment' },
+            { error: message, deploymentId: createdDeploymentId ?? undefined },
             { status: 500, headers: securityHeaders }
         );
     }
