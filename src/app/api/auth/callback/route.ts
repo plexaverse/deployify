@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { exchangeCodeForToken, getGitHubUser, getGitHubUserEmail } from '@/lib/github';
+import { exchangeCodeForToken, getGitHubUser, getGitHubUserEmail, listVerifiedEmails } from '@/lib/github';
+import { mayCreateAccount, signupIsClosed } from '@/lib/security/signup';
 import { createSessionToken } from '@/lib/auth';
-import { refreshProjectGitTokens, upsertUser } from '@/lib/db';
+import { getUserById, hasPendingInvite, refreshProjectGitTokens, upsertUser } from '@/lib/db';
 import { config } from '@/lib/config';
 import { logAuditEvent } from '@/lib/audit';
 import { buildCliCallbackUrl } from '@/lib/security/cli-callback';
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
         if (error) {
             console.error('GitHub OAuth error:', error);
             return NextResponse.redirect(
-                new URL(`/login?error=${error}`, config.appUrl)
+                new URL(`/login?error=${encodeURIComponent(error)}`, config.appUrl)
             );
         }
 
@@ -46,6 +47,18 @@ export async function GET(request: NextRequest) {
 
         // Get user info from GitHub
         const githubUser = await getGitHubUser(accessToken);
+
+        if (signupIsClosed() && !(await getUserById(githubUser.id.toString()))) {
+            const allowed = await mayCreateAccount({
+                githubUsername: githubUser.login,
+                verifiedEmails: () => listVerifiedEmails(accessToken),
+                hasInvite: hasPendingInvite,
+            });
+            if (!allowed) {
+                return NextResponse.redirect(new URL('/login?error=signup_closed', config.appUrl));
+            }
+        }
+
         const email = await getGitHubUserEmail(accessToken);
 
         // Create or update user in database

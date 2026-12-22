@@ -7,12 +7,23 @@ import { BackgroundBeams } from '@/components/ui/background-beams';
 import { Card } from '@/components/ui/card';
 import { Button as MovingBorderButton } from '@/components/ui/moving-border';
 
-export default async function LoginPage() {
+interface LoginPageProps {
+    searchParams: Promise<{ error?: string | string[] }>;
+}
+
+export default async function LoginPage({ searchParams }: LoginPageProps) {
     // Redirect if already logged in
     const session = await getSession();
     if (session) {
         redirect('/dashboard');
     }
+
+    const { error } = await searchParams;
+    const problem = !error
+        ? null
+        : error === 'signup_closed'
+            ? 'New accounts are closed right now. Ask a team owner to invite you, then sign in again.'
+            : 'Sign in did not work. Please try again.';
 
     return (
         <div className="min-h-screen bg-[var(--background)] antialiased relative overflow-hidden flex items-center justify-center p-4">
@@ -30,6 +41,12 @@ export default async function LoginPage() {
                         </div>
 
                         <p className="text-[var(--muted-foreground)] text-[13px] font-bold mb-10">Sign in to manage your deployments</p>
+
+                        {problem && (
+                            <p role="alert" className="w-full mb-6 px-4 py-3 rounded-xl border border-[var(--error)]/30 text-[13px] font-medium text-[var(--error)]">
+                                {problem}
+                            </p>
+                        )}
 
                         <Link href="/api/auth/github" prefetch={false} className="w-full">
                             <MovingBorderButton

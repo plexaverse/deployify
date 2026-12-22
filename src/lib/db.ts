@@ -726,6 +726,14 @@ export async function createInvite(
     return invite;
 }
 
+/** Whether one of these addresses has an invitation that can still be accepted. */
+export async function hasPendingInvite(emails: string[]): Promise<boolean> {
+    const spellings = [...new Set(emails.flatMap((email) => [email, email.toLowerCase()]))].slice(0, 30);
+    if (spellings.length === 0) return false;
+    const snapshot = await getDb().collection(Collections.INVITES).where('email', 'in', spellings).get();
+    return snapshot.docs.some((doc) => (doc.data()?.expiresAt?.toDate?.() ?? new Date(0)) > new Date());
+}
+
 export async function getInviteByToken(token: string): Promise<TeamInvite | null> {
     const db = getDb();
     const snapshot = await db

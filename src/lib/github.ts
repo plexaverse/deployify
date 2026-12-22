@@ -35,6 +35,16 @@ export async function getGitHubUserEmail(accessToken: string): Promise<string | 
     }
 }
 
+/** All addresses of the user that GitHub has verified. */
+export async function listVerifiedEmails(accessToken: string): Promise<string[]> {
+    try {
+        const { data } = await createGitHubClient(accessToken).users.listEmailsForAuthenticatedUser();
+        return data.filter((entry) => entry.verified).map((entry) => entry.email);
+    } catch {
+        return [];
+    }
+}
+
 /**
  * List user's repositories
  */
