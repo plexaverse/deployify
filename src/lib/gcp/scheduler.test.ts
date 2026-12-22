@@ -150,7 +150,7 @@ describe('syncCronJobs', () => {
         const { config } = await import('../config');
         const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID || 'test-gcp-project';
 
-        const existingJobName = `projects/${gcpProjectId}/locations/us-central1/jobs/dfy-my-project-cron-oldhash`;
+        const existingJobName = `projects/${gcpProjectId}/locations/us-central1/jobs/dfy-my-project-cron-0a1b2c3d`;
 
         mockFetch.mock.mockImplementationOnce(async () => ({
             ok: true,
@@ -203,7 +203,7 @@ test('listCronJobs', async (t) => {
         const mockJobsResponse = {
             jobs: [
                 {
-                    name: 'projects/test-gcp-project/locations/us-central1/jobs/dfy-my-slug-job1',
+                    name: 'projects/test-gcp-project/locations/us-central1/jobs/dfy-my-slug-cron-0a1b2c3d',
                     schedule: '0 0 * * *', // Daily at midnight
                     timeZone: 'UTC',
                     state: 'ENABLED',
@@ -235,7 +235,7 @@ test('listCronJobs', async (t) => {
         const jobs = await listCronJobs('my-slug', 'fake-token');
 
         assert.strictEqual(jobs.length, 1);
-        assert.strictEqual(jobs[0].name, 'dfy-my-slug-job1');
+        assert.strictEqual(jobs[0].name, 'dfy-my-slug-cron-0a1b2c3d');
         assert.strictEqual(jobs[0].path, '/api/cron/job1');
         assert.strictEqual(jobs[0].lastRunStatus, 'success');
         assert.ok(jobs[0].nextRunTime);
@@ -246,7 +246,7 @@ test('listCronJobs', async (t) => {
          const mockJobsResponse = {
             jobs: [
                 {
-                    name: 'projects/test-gcp-project/locations/us-central1/jobs/dfy-my-slug-job2',
+                    name: 'projects/test-gcp-project/locations/us-central1/jobs/dfy-my-slug-cron-4e5f6a7b',
                     schedule: '0 0 * * *',
                     timeZone: 'UTC',
                     state: 'ENABLED'
@@ -262,4 +262,14 @@ test('listCronJobs', async (t) => {
         assert.strictEqual(jobs.length, 1);
         assert.strictEqual(jobs[0].lastRunStatus, 'unknown');
     });
+});
+
+test('a job belongs to one project only, also when a slug starts with another slug', async () => {
+    const { isJobOfProject } = await import('./scheduler');
+    const job = (id: string) => `projects/p/locations/r/jobs/${id}`;
+    assert.ok(isJobOfProject(job('dfy-shop-cron-0a1b2c3d'), 'shop'));
+    for (const other of ['dfy-shop-cron-eu-cron-0a1b2c3d', 'dfy-shop-eu-cron-0a1b2c3d', 'dfy-shop-cron-deadbeef-cron-0a1b2c3d', 'dfy-shop']) {
+        assert.ok(!isJobOfProject(job(other), 'shop'), other);
+    }
+    assert.ok(isJobOfProject(job('dfy-shop-cron-eu-cron-0a1b2c3d'), 'shop-cron-eu'));
 });

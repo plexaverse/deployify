@@ -62,12 +62,22 @@ export interface SchedulerDependencies {
 }
 
 /**
- * List existing Cloud Scheduler jobs for a project location with a specific prefix
+ * Whether a job belongs to the project with this slug. The whole name is compared: with only
+ * the beginning, project `shop` would also match the jobs of `shop-cron-eu` and delete them.
+ */
+export function isJobOfProject(jobName: string, slug: string): boolean {
+    const jobId = jobName.split('/').pop() || '';
+    const prefix = `dfy-${slug}-cron-`;
+    return jobId.startsWith(prefix) && /^[0-9a-f]{8}$/.test(jobId.slice(prefix.length));
+}
+
+/**
+ * List existing Cloud Scheduler jobs of a project
  * Used by syncCronJobs
  */
 async function listProjectJobs(
     region: string,
-    prefix: string,
+    slug: string,
     accessToken: string,
     fetchFn: typeof fetch
 ): Promise<GcpSchedulerJob[]> {
@@ -88,11 +98,7 @@ async function listProjectJobs(
     const data = await response.json() as { jobs?: GcpSchedulerJob[] };
     const jobs = data.jobs || [];
 
-    return jobs.filter((job) => {
-        const parts = job.name.split('/');
-        const jobId = parts[parts.length - 1];
-        return jobId.startsWith(prefix);
-    });
+    return jobs.filter((job) => isJobOfProject(job.name, slug));
 }
 
 /**
@@ -131,13 +137,7 @@ export async function listCronJobs(slug: string, accessToken: string): Promise<C
     const data = await response.json();
     const jobs: GcpSchedulerJob[] = data.jobs || [];
 
-    // Filter jobs for this project slug
-    // Naming convention: dfy-{slug}-cron-{hash} or similar
-    // We check if the job ID starts with dfy-{slug}-
-    const filtered = jobs.filter((job) => {
-        const jobName = job.name.split('/').pop() || '';
-        return jobName.startsWith(`dfy-${slug}-`);
-    });
+    const filtered = jobs.filter((job) => isJobOfProject(job.name, slug));
 
     return filtered.map((job) => {
         const jobName = job.name.split('/').pop() || '';
@@ -309,7 +309,7 @@ export async function syncCronJobs(
     const locationParent = `${gcpPath`projects/${gcpProjectId}/locations/${region}`}/jobs`;
 
     // 1. List existing jobs
-    const existingJobs = await listProjectJobs(region, jobPrefix, accessToken, _fetch);
+    const existingJobs = await listProjectJobs(region, project.slug, accessToken, _fetch);
     const existingJobNames = new Set(existingJobs.map((j: GcpSchedulerJob) => j.name));
 
     // 2. Prepare desired jobs

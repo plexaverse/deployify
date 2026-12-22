@@ -15,6 +15,8 @@ const path = require('path');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const http = require('http');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
+const crypto = require('crypto');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const readline = require('readline');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { exec, execSync } = require('child_process');
@@ -92,6 +94,10 @@ function handleLogin() {
     const instanceUrl = process.env.DEPLOYIFY_URL || 'http://localhost:3000';
     console.log(`Using instance: ${instanceUrl}`);
 
+    // Comes back with the token. Without it, any page or program that finds the port could sign
+    // this computer in to an account of its own.
+    const state = crypto.randomBytes(24).toString('base64url');
+
     const server = http.createServer((req, res) => {
         // Use try-catch for URL parsing
         try {
@@ -99,14 +105,20 @@ function handleLogin() {
 
             if (reqUrl.pathname === '/callback') {
                 const token = reqUrl.searchParams.get('token');
-                if (token) {
+                if (reqUrl.searchParams.get('state') !== state) {
+                    // Not the answer to our request: refuse it and keep waiting for the real one.
+                    res.writeHead(403);
+                    res.end('This login was not started from the terminal');
+                } else if (token) {
                     // Save config
                     const config = {
                         instanceUrl,
                         token,
                         lastLogin: new Date().toISOString()
                     };
-                    fs.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
+                    // The token is a login, so other users of this computer must not read it.
+                    fs.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2), { mode: 0o600 });
+                    fs.chmodSync(CONFIG_PATH, 0o600);
 
                     res.writeHead(200, { 'Content-Type': 'text/html' });
                     res.end('<h1>Login Successful!</h1><p>You can close this tab and return to the terminal.</p><script>window.close()</script>');
@@ -139,9 +151,10 @@ function handleLogin() {
         }
     });
 
-    server.listen(0, () => {
+    // Only this computer may connect.
+    server.listen(0, '127.0.0.1', () => {
         const port = server.address().port;
-        const authUrl = `${instanceUrl}/api/auth/github?cli=true&port=${port}`;
+        const authUrl = `${instanceUrl}/api/auth/github?cli=true&port=${port}&cli_state=${state}`;
 
         console.log('\nPlease visit the following URL to authenticate:');
         console.log(authUrl);

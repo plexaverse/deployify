@@ -45,6 +45,14 @@ test('buildCliCallbackUrl', async (t) => {
         );
     });
 
+    await t.test('returns the value the CLI sent, and only a well-formed one', () => {
+        const state = 'abcDEF123_-abcDEF123';
+        assert.strictEqual(new URL(buildCliCallbackUrl('54321', TOKEN, state)!).searchParams.get('state'), state);
+        for (const bad of [undefined, null, '', 'short', 'x'.repeat(129), 'abcDEF123&token=evil', { a: 1 }]) {
+            assert.strictEqual(new URL(buildCliCallbackUrl('54321', TOKEN, bad)!).searchParams.has('state'), false);
+        }
+    });
+
     await t.test('never emits a non-loopback host', () => {
         for (const payload of ['1@evil.com', 'evil.com', '1@evil.com:80', '../evil.com']) {
             assert.strictEqual(buildCliCallbackUrl(payload, TOKEN), null);

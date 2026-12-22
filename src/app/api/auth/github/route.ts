@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { createGitHubOAuthUrl, generateOAuthState } from '@/lib/auth';
 import { config } from '@/lib/config';
-import { normalizeCliCallbackPort } from '@/lib/security/cli-callback';
+import { normalizeCliCallbackPort, normalizeCliState } from '@/lib/security/cli-callback';
 
 export async function GET(request: NextRequest) {
     try {
@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
 
         // Store CLI context if present
         if (cli && port) {
-            cookieStore.set('deployify_cli_context', JSON.stringify({ cli, port }), {
+            cookieStore.set('deployify_cli_context', JSON.stringify({ cli, port, state: normalizeCliState(searchParams.get('cli_state')) }), {
                 httpOnly: true,
                 secure: process.env.NODE_ENV === 'production',
                 sameSite: 'lax',

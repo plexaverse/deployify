@@ -7,6 +7,7 @@ import { exportDocuments } from '@/lib/gcp/firestore-admin';
 import { exportInstance as exportRedis } from '@/lib/gcp/memorystore';
 import { logAuditEvent } from '@/lib/audit';
 import type { StorageConfig } from '@/types';
+import { assertBucketAllowed, BucketNotAllowedError } from '@/lib/gcp/gcs';
 
 /**
  * POST - Trigger a full database export to GCS
@@ -47,9 +48,10 @@ export async function POST(
         const body = await request.json();
         const { storageUri, databases, collections } = body;
 
-        if (!storageUri || !storageUri.startsWith('gs://')) {
+        if (typeof storageUri !== 'string' || !storageUri.startsWith('gs://')) {
             return NextResponse.json({ error: 'Valid GCS URI (gs://bucket/path) is required' }, { status: 400 });
         }
+        await assertBucketAllowed(storageUri, id);
 
         const resourceName = requireManagedResourceName(storage);
         const region = (storage.region || storage.metadata?.region as string) || 'us-central1';
@@ -95,6 +97,9 @@ export async function POST(
         });
 
     } catch (error) {
+        if (error instanceof BucketNotAllowedError) {
+            return NextResponse.json({ error: error.message }, { status: 400 });
+        }
         console.error('Storage export error:', error);
         return NextResponse.json({ error: 'Internal server error during export' }, { status: 500 });
     }

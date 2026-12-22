@@ -6,6 +6,7 @@ import { config } from '@/lib/config';
 import { updateProject } from '@/lib/db';
 import type { StorageConfig } from '@/types';
 import { toPublicStorageConfig } from '@/lib/public-project';
+import { assertBucketAllowed, BucketNotAllowedError } from '@/lib/gcp/gcs';
 
 /**
  * POST - Trigger schema and data synchronization from a source connector to this one
@@ -48,6 +49,7 @@ export async function POST(
         const targetStorage = { ...storageConfigs[targetIndex] };
 
         // Use provided bucket or default from config
+        if (gcsBucket) await assertBucketAllowed(`gs://${gcsBucket}/sync-exports/`, id);
         const bucket = gcsBucket || config.gcp.storageBucket || `deployify-sync-${id}`;
 
         const result = await syncSchema(sourceStorage, targetStorage, bucket);
@@ -82,6 +84,9 @@ export async function POST(
         });
 
     } catch (error) {
+        if (error instanceof BucketNotAllowedError) {
+            return NextResponse.json({ success: false, error: error.message }, { status: 400 });
+        }
         console.error('Schema Sync API error:', error);
         return NextResponse.json({
             success: false,

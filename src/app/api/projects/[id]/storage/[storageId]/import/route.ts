@@ -7,6 +7,7 @@ import { importDocuments } from '@/lib/gcp/firestore-admin';
 import { importInstance as importRedis } from '@/lib/gcp/memorystore';
 import { logAuditEvent } from '@/lib/audit';
 import type { StorageConfig } from '@/types';
+import { assertBucketAllowed, BucketNotAllowedError } from '@/lib/gcp/gcs';
 
 /**
  * POST - Trigger a full database import from GCS
@@ -47,9 +48,10 @@ export async function POST(
         const body = await request.json();
         const { storageUri, database, importUser, collections } = body;
 
-        if (!storageUri || !storageUri.startsWith('gs://')) {
+        if (typeof storageUri !== 'string' || !storageUri.startsWith('gs://')) {
             return NextResponse.json({ error: 'Valid GCS URI (gs://bucket/path) is required' }, { status: 400 });
         }
+        await assertBucketAllowed(storageUri, id);
 
         if (!database && storage.type !== 'firestore' && storage.type !== 'memorystore-redis') {
             return NextResponse.json({ error: 'Target database name is required' }, { status: 400 });
@@ -101,6 +103,9 @@ export async function POST(
         });
 
     } catch (error) {
+        if (error instanceof BucketNotAllowedError) {
+            return NextResponse.json({ error: error.message }, { status: 400 });
+        }
         console.error('Storage import error:', error);
         return NextResponse.json({ error: 'Internal server error during import' }, { status: 500 });
     }

@@ -98,7 +98,7 @@ export async function GET(request: NextRequest) {
                     // URL structurally and reject anything that is not a plain TCP
                     // port, so userinfo (`1@evil.com`) cannot relocate the host and
                     // exfiltrate the session token.
-                    const redirectUrl = buildCliCallbackUrl(context.port, sessionToken);
+                    const redirectUrl = buildCliCallbackUrl(context.port, sessionToken, context.state);
 
                     if (redirectUrl) {
                         const response = NextResponse.redirect(redirectUrl);

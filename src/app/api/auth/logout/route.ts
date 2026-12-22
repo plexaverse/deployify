@@ -34,6 +34,13 @@ export async function GET(request: NextRequest) {
         return NextResponse.redirect(new URL('/login', config.appUrl));
     }
 
+    // Signing out ends the user's sessions everywhere, so another site must not be able to
+    // trigger it with a link or an image. Browsers that do not send the header still work.
+    const site = request.headers.get('sec-fetch-site');
+    if (site === 'cross-site' || site === 'same-site') {
+        return NextResponse.redirect(new URL('/dashboard', config.appUrl));
+    }
+
     try {
         const session = await getSession();
         if (session?.user?.id) {

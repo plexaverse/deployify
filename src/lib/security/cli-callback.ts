@@ -65,13 +65,21 @@ export function normalizeCliCallbackPort(value: unknown): string | null {
 }
 
 /**
+ * The random value the CLI sends along and expects back, so that it accepts only the answer to
+ * its own request. Older versions of the CLI send none.
+ */
+export function normalizeCliState(value: unknown): string | null {
+    return typeof value === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(value) ? value : null;
+}
+
+/**
  * Build the CLI loopback callback URL, or null when the port is not valid.
  *
  * For a legitimate numeric port the output is byte-identical to the previous
  * template literal, so the shipped CLI (which reads `?token=` from
  * http://localhost:<port>/callback) is unaffected.
  */
-export function buildCliCallbackUrl(port: unknown, sessionToken: string): string | null {
+export function buildCliCallbackUrl(port: unknown, sessionToken: string, cliState?: unknown): string | null {
     const normalizedPort = normalizeCliCallbackPort(port);
 
     if (normalizedPort === null) {
@@ -82,6 +90,8 @@ export function buildCliCallbackUrl(port: unknown, sessionToken: string): string
     url.port = normalizedPort;
     url.pathname = '/callback';
     url.searchParams.set('token', sessionToken);
+    const state = normalizeCliState(cliState);
+    if (state) url.searchParams.set('state', state);
 
     return url.toString();
 }

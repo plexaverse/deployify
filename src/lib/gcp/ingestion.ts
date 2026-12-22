@@ -6,6 +6,7 @@ import { gcpPath } from '@/lib/gcp/path';
 import { claimKey, recordClaim, withoutClaim } from '@/lib/gcp/resource-claims';
 import { deployifyLabels } from '@/lib/gcp/labeling';
 import { checkStorageProvisionGate } from '@/lib/billing/provision-gate';
+import { assertBucketAllowed } from '@/lib/gcp/gcs';
 
 /** Letters, digits, `_`, `-` and `.`; no shell metacharacters, and no leading `-` or `.`. */
 const DATABASE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}$/;
@@ -279,6 +280,8 @@ export async function ingestExternalToNative(
         if (badName !== undefined) {
             throw new Error(`Invalid database name: ${String(badName).slice(0, 64)}`);
         }
+
+        if (options.storageUri) await assertBucketAllowed(options.storageUri, projectId);
 
         const gate = await checkStorageProvisionGate({
             ownerUserId: project.userId,
