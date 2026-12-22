@@ -3,6 +3,8 @@ import { getDb, Collections } from '@/lib/firebase';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getProjectByApiKey } from '@/lib/db';
 import { ensureBigQuerySchema } from '@/lib/gcp/bigquery';
+import { BodyTooLargeError, readBody } from '@/lib/security/proxy-body';
+import { resolveClientIp } from '@/lib/security/rate-limit';
 
 // Flag to ensure BigQuery schema is initialized once
 let isBigQueryInitialized = false;
@@ -29,6 +31,7 @@ function pruneRateLimitMap(now: number): void {
         }
     }
 }
+const MAX_EVENT_BYTES = 16 * 1024;
 const RATE_LIMIT = 20; // 20 requests
 const WINDOW_MS = 60 * 1000; // per minute
 
@@ -42,12 +45,9 @@ export async function POST(req: NextRequest) {
             isBigQueryInitialized = true;
         }
 
-        const body = await req.json();
-        const { type, path, referrer, width, metrics, apiKey } = body;
-
-        let ip = req.headers.get('x-forwarded-for')?.split(',')[0] ||
-            req.headers.get('x-real-ip') ||
-            'unknown';
+        // Not the first x-forwarded-for entry: the caller writes that one, and a new value
+        // each time would get around the limit below.
+        let { ip } = resolveClientIp(req.headers.get('x-forwarded-for'), req.headers.get('x-real-ip'));
 
         // Privacy: Mask IP (e.g. 192.168.1.123 -> 192.168.1.0)
         if (ip !== 'unknown' && ip.includes('.')) {
@@ -78,7 +78,11 @@ export async function POST(req: NextRequest) {
         rateInfo.count++;
         rateLimitMap.set(ip, rateInfo);
 
-        if (!apiKey) {
+        // Anyone can post here and every event is stored, so its size is limited as well.
+        const body = JSON.parse(new TextDecoder().decode(await readBody(req.body, MAX_EVENT_BYTES)));
+        const { type, path, referrer, width, metrics, apiKey } = body;
+
+        if (!apiKey || typeof apiKey !== 'string') {
             return NextResponse.json({ error: 'Missing apiKey' }, { status: 400 });
         }
 
@@ -124,6 +128,9 @@ export async function POST(req: NextRequest) {
 
         return NextResponse.json({ success: true }, { status: 201 });
     } catch (error) {
+        if (error instanceof BodyTooLargeError || error instanceof SyntaxError) {
+            return NextResponse.json({ error: 'Invalid event' }, { status: 400 });
+        }
         console.error('In-house collector error:', error);
         return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
     }

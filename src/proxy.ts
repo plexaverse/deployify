@@ -183,6 +183,10 @@ export async function proxy(request: NextRequest) {
             response.headers.set(key, value);
         }
 
+        // Forgets a network reporting policy a tenant page may have set on this address before
+        // the proxy filtered those headers. It would keep sending visited URLs to the tenant.
+        response.headers.set('NEL', '{"max_age":0}');
+
         // Webhook route should skip auth check
         if (pathname === '/api/webhooks/github') {
             return response;

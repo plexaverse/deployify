@@ -4,6 +4,9 @@ import {
     stripPlatformCookies,
     buildProxyRequestHeaders,
     isServedOnTenantOrigin,
+    isTenantRequest,
+    proxyHop,
+    PROXY_HOP_HEADER,
     sanitizeTenantSetCookie,
 } from './proxy-headers';
 
@@ -93,4 +96,33 @@ describe('sanitizeTenantSetCookie', () => {
         assert.strictEqual(clean('sid=1; domain=deployify.io; Path=/'), 'sid=1; Path=/');
         assert.strictEqual(clean('deployify_session=forged; Path=/'), null);
     });
+});
+
+describe('isTenantRequest', () => {
+    const at = (headers: Record<string, string>) => isTenantRequest(new Headers(headers), 'evil', 'app.deployify.io');
+
+    test('a tenant subdomain is the tenant own address, also when Next passes the rewrite back', () => {
+        assert.ok(at({ host: 'evil.app.deployify.io' }));
+        for (const host of ['127.0.0.1:8080', 'localhost:8080', '0.0.0.0:8080', '[::1]:8080']) {
+            assert.ok(at({ host, 'x-forwarded-host': 'evil.app.deployify.io' }), host);
+        }
+    });
+
+    test('a header set by a page does not switch the sandbox off on the dashboard', () => {
+        for (const host of ['app.deployify.io', 'www.app.deployify.io', 'APP.deployify.io:443', 'deployify-abc-el.a.run.app']) {
+            assert.ok(!at({ host, 'x-forwarded-host': 'evil.x' }), host);
+        }
+        assert.ok(!at({ 'x-forwarded-host': 'evil.x' }));
+    });
+});
+
+test('visitors cannot send the headers that unlock the metadata server', () => {
+    const sent = buildProxyRequestHeaders(new Headers({ 'Metadata-Flavor': 'Google', 'X-Google-Metadata-Request': 'True', accept: '*/*' }));
+    assert.deepStrictEqual([...sent.keys()], ['accept']);
+});
+
+test('counts how often a request went through the proxy', () => {
+    assert.strictEqual(proxyHop(new Headers()), 1);
+    assert.strictEqual(proxyHop(new Headers({ [PROXY_HOP_HEADER]: '3' })), 4);
+    for (const odd of ['-5', 'x', '']) assert.strictEqual(proxyHop(new Headers({ [PROXY_HOP_HEADER]: odd })), 1);
 });

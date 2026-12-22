@@ -5,12 +5,21 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { trackError } from '@/lib/logging/tracker';
 import {
     buildProxyRequestHeaders,
-    isServedOnTenantOrigin,
+    isTenantRequest,
+    MAX_PROXY_HOPS,
+    ORIGIN_WIDE_RESPONSE_HEADERS,
+    PROXY_HOP_HEADER,
+    proxyHop,
     sanitizeTenantSetCookie,
     TENANT_SANDBOX_CSP,
 } from '@/lib/security/proxy-headers';
+import { BodyTooLargeError, readBody, readUpTo } from '@/lib/security/proxy-body';
 import { config } from '@/lib/config';
 import { fetchWithSsrfGuard, getProxySsrfMode, ProxyTargetBlockedError } from '@/lib/security/ssrf';
+
+// Every tenant site and the dashboard share this server's memory.
+const MAX_REQUEST_BYTES = 32 * 1024 * 1024; // what Cloud Run accepts as well
+const MAX_HTML_BYTES = 10 * 1024 * 1024; // larger pages are passed on without the analytics script
 
 // Helper for bot detection
 const isBot = (ua: string) => {
@@ -93,6 +102,11 @@ async function handleProxyRequest(
     const searchParams = req.nextUrl.searchParams.toString();
     const fullPath = searchParams ? `${pathStr}?${searchParams}` : pathStr;
 
+    const hop = proxyHop(req.headers);
+    if (hop > MAX_PROXY_HOPS) {
+        return NextResponse.json({ error: 'This app redirects to itself in a loop.' }, { status: 508 });
+    }
+
     // 1. Resolve Project
     const project = await resolveProject(slug);
 
@@ -136,6 +150,7 @@ async function handleProxyRequest(
         const headers = buildProxyRequestHeaders(req.headers);
 
         // Ensure proper forwarded headers
+        headers.set(PROXY_HOP_HEADER, String(hop));
         headers.set('X-Forwarded-Host', req.headers.get('host') || '');
         headers.set('X-Forwarded-Proto', req.headers.get('x-forwarded-proto') || 'https');
 
@@ -147,7 +162,7 @@ async function handleProxyRequest(
 
         // Add body for non-GET/HEAD methods
         if (method !== 'GET' && method !== 'HEAD') {
-            fetchOptions.body = await req.arrayBuffer();
+            fetchOptions.body = await readBody(req.body, MAX_REQUEST_BYTES);
         }
 
         // Mock mode specific handling
@@ -169,7 +184,7 @@ async function handleProxyRequest(
             });
         }
 
-        const targetResponse = await fetchWithSsrfGuard(targetUrl, fetchOptions, ssrfMode);
+        const targetResponse = await fetchWithSsrfGuard(targetUrl, fetchOptions, ssrfMode, hop === 1 ? undefined : 2);
 
         const contentType = targetResponse.headers.get('content-type') || '';
         const responseHeaders = new Headers();
@@ -186,10 +201,9 @@ async function handleProxyRequest(
         const dashboardHost = new URL(config.appUrl).host;
         // When Next treats the rewrite as external (it does for HOSTNAME=127.0.0.1) the request
         // arrives a second time with the server's own Host, and the original one is in
-        // X-Forwarded-Host. Missing that would sandbox every tenant site. Trusting the header
-        // is safe here: the attack is a victim opening a link, and a link cannot set headers.
-        const requestHosts = [req.headers.get('x-forwarded-host')?.split(',')[0], req.headers.get('host')];
-        if (requestHosts.some((host) => isServedOnTenantOrigin(host, slug, dashboardHost))) {
+        // X-Forwarded-Host. Missing that would sandbox every tenant site.
+        const onTenantAddress = isTenantRequest(req.headers, slug, dashboardHost);
+        if (onTenantAddress) {
             // Each cookie is its own header; `set` in the loop above kept only the last one,
             // which broke tenant logins that set several.
             for (const cookie of targetResponse.headers.getSetCookie()) {
@@ -198,7 +212,9 @@ async function handleProxyRequest(
             }
         } else {
             // Tenant content on the dashboard's own origin: no cookies, no same-origin access.
-            responseHeaders.delete('Clear-Site-Data');
+            ORIGIN_WIDE_RESPONSE_HEADERS.forEach((name) => responseHeaders.delete(name));
+            // A stored copy could be shown later without the sandbox.
+            responseHeaders.set('Cache-Control', 'no-store');
             responseHeaders.append('Content-Security-Policy', TENANT_SANDBOX_CSP);
         }
 
@@ -207,7 +223,11 @@ async function handleProxyRequest(
             // Log analytics at the edge (server-side)
             logEdgeEvent(project.id, req, pathStr).catch(() => { });
 
-            let html = await targetResponse.text();
+            const page = await readUpTo(targetResponse.body, MAX_HTML_BYTES);
+            if (page.rest) {
+                return new NextResponse(page.rest, { status: targetResponse.status, headers: responseHeaders });
+            }
+            let html = new TextDecoder().decode(page.bytes);
 
             if (project.analyticsApiKey) {
                 const scriptTag = `\n<script src="/deployify-insights.js" data-api-key="${project.analyticsApiKey}" defer></script>\n`;
@@ -231,9 +251,10 @@ async function handleProxyRequest(
             });
         }
 
-        // 4. Proxy through non-HTML content
-        const body = await targetResponse.arrayBuffer();
-        return new NextResponse(body, {
+        // 4. Pass everything else on as it arrives. These statuses may not have a body at all.
+        const bodyless = method === 'HEAD' || [204, 205, 304].includes(targetResponse.status);
+        if (bodyless) await targetResponse.body?.cancel().catch(() => { });
+        return new NextResponse(bodyless ? null : targetResponse.body, {
             status: targetResponse.status,
             headers: responseHeaders,
         });
@@ -249,6 +270,10 @@ async function handleProxyRequest(
                 message: 'Upstream redirected to a disallowed address.',
                 targetUrl
             }, { status: 502 });
+        }
+
+        if (error instanceof BodyTooLargeError) {
+            return NextResponse.json({ error: 'Request body is too large' }, { status: 413 });
         }
 
         const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred during proxying';

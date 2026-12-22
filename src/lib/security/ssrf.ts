@@ -1,5 +1,7 @@
 import { isIP } from 'net';
+import { lookup as lookupWithCallback, type LookupAddress, type LookupOptions } from 'dns';
 import { lookup } from 'dns/promises';
+import { Agent } from 'undici';
 
 /**
  * SSRF guard for the public tenant proxy (`/api/v1/proxy/[slug]/[[...path]]`).
@@ -98,8 +100,8 @@ export function isBlockedIpv6(raw: string): boolean {
     const dotted = ip.match(/:((?:\d{1,3}\.){3}\d{1,3})$/);
     if (dotted && isBlockedIpv4(dotted[1])) return true;
 
-    // IPv4-mapped in hex form, e.g. ::ffff:a9fe:a9fe
-    const hex = ip.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    // An IPv4 address in hex form: mapped, compatible, NAT64 (64:ff9b::) or 6to4 (2002:).
+    const hex = ip.match(/^(?:::ffff:|::|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/) || ip.match(/^2002:([0-9a-f]{1,4}):([0-9a-f]{1,4}):/);
     if (hex) {
         const hi = parseInt(hex[1], 16);
         const lo = parseInt(hex[2], 16);
@@ -188,6 +190,38 @@ export function resetProxyTargetCache(): void {
     hostVerdictCache.clear();
 }
 
+type LookupCallback = (err: Error | null, address?: string | LookupAddress[], family?: number) => void;
+
+/**
+ * Name lookup for the connection itself. checkProxyTarget looks a name up first, but the
+ * owner of a domain can answer the next lookup differently, so the address that is actually
+ * connected to is checked here.
+ */
+export function guardedLookup(hostname: string, options: LookupOptions, callback: LookupCallback): void {
+    lookupWithCallback(hostname, { ...options, all: true }, (err, addresses) => {
+        if (err) return callback(err);
+        const bad = addresses.find((a) => isBlockedIp(a.address));
+        if (bad || addresses.length === 0) {
+            return callback(new ProxyTargetBlockedError(`hostname "${hostname}" resolves to internal address ${bad?.address}`));
+        }
+        if (options.all) callback(null, addresses);
+        else callback(null, addresses[0].address, addresses[0].family);
+    });
+}
+
+let guardedAgent: Agent | undefined;
+
+async function connect(url: string, init: RequestInit, mode: SsrfMode): Promise<Response> {
+    if (mode !== 'enforce') return fetch(url, init);
+    guardedAgent ??= new Agent({ connect: { lookup: guardedLookup as never } });
+    try {
+        return await fetch(url, { ...init, dispatcher: guardedAgent } as RequestInit);
+    } catch (error) {
+        const cause = (error as { cause?: unknown })?.cause;
+        throw cause instanceof ProxyTargetBlockedError ? cause : error;
+    }
+}
+
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 20; // same ceiling undici/fetch uses for `redirect: 'follow'`
 
@@ -210,7 +244,8 @@ function without(headers: Headers, names: string[]): Headers {
 export async function fetchWithSsrfGuard(
     initialUrl: string,
     init: RequestInit,
-    mode: SsrfMode = getProxySsrfMode()
+    mode: SsrfMode = getProxySsrfMode(),
+    maxRedirects: number = MAX_REDIRECTS
 ): Promise<Response> {
     if (mode === 'off') {
         return fetch(initialUrl, { ...init, redirect: 'follow' });
@@ -227,8 +262,8 @@ export async function fetchWithSsrfGuard(
     let body = init.body;
     let headers = new Headers(init.headers as HeadersInit | undefined);
 
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-        const response = await fetch(currentUrl, { ...init, method, headers, body, redirect: 'manual' });
+    for (let hop = 0; hop <= maxRedirects; hop++) {
+        const response = await connect(currentUrl, { ...init, method, headers, body, redirect: 'manual' }, mode);
 
         if (!REDIRECT_STATUSES.has(response.status)) return response;
 

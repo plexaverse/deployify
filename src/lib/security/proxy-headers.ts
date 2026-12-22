@@ -38,6 +38,28 @@ export function stripPlatformCookies(cookieHeader: string | null | undefined): s
     return kept.length > 0 ? kept.join('; ') : null;
 }
 
+/** Google's metadata server answers only requests that carry one of these. No app needs them. */
+const METADATA_HEADERS = new Set(['metadata-flavor', 'x-google-metadata-request']);
+
+/** Counts how often a request went through the proxy, so an app cannot send it in circles. */
+export const PROXY_HOP_HEADER = 'x-deployify-proxy-hop';
+export const MAX_PROXY_HOPS = 3;
+
+/** 1 for a request that comes from a visitor. */
+export function proxyHop(inbound: Headers): number {
+    const previous = Number.parseInt(inbound.get(PROXY_HOP_HEADER) || '0', 10);
+    return (Number.isFinite(previous) && previous > 0 ? previous : 0) + 1;
+}
+
+/**
+ * Response headers a browser applies to the whole origin and not just to the page. On the
+ * dashboard's address they would act on the dashboard, sandbox or not.
+ */
+export const ORIGIN_WIDE_RESPONSE_HEADERS = [
+    'clear-site-data', 'nel', 'report-to', 'reporting-endpoints', 'strict-transport-security',
+    'alt-svc', 'service-worker-allowed', 'set-login', 'origin-trial', 'accept-ch', 'critical-ch',
+];
+
 /**
  * Build the outbound header set for a proxied request.
  *
@@ -51,7 +73,7 @@ export function buildProxyRequestHeaders(inbound: Headers): Headers {
     inbound.forEach((value, key) => {
         const lower = key.toLowerCase();
 
-        if (lower === 'host' || lower === 'connection') {
+        if (lower === 'host' || lower === 'connection' || METADATA_HEADERS.has(lower)) {
             return;
         }
 
@@ -92,6 +114,26 @@ export function isServedOnTenantOrigin(host: string | null | undefined, slug: st
     const base = hostnameOf(dashboardHost);
     if (!hostname || hostname === base || hostname === `www.${base}`) return false;
     return hostname.startsWith(`${slug.toLowerCase()}.`);
+}
+
+/** The address this server has for itself, which it uses when Next passes a rewrite back to it. */
+function isOwnServerAddress(host: string | null | undefined): boolean {
+    const hostname = hostnameOf(host);
+    return ['localhost', '127.0.0.1', '0.0.0.0', '[::1]', '[::]'].includes(hostname)
+        || (!!process.env.HOSTNAME && hostname === process.env.HOSTNAME.toLowerCase());
+}
+
+/**
+ * Whether a proxied response will be shown on the tenant's own address.
+ *
+ * X-Forwarded-Host counts only for a request this server passed to itself. A page can set that
+ * header on its own requests, but it cannot choose the Host.
+ */
+export function isTenantRequest(headers: Headers, slug: string, dashboardHost: string): boolean {
+    const host = headers.get('host');
+    if (isServedOnTenantOrigin(host, slug, dashboardHost)) return true;
+    return isOwnServerAddress(host)
+        && isServedOnTenantOrigin(headers.get('x-forwarded-host')?.split(',')[0], slug, dashboardHost);
 }
 
 /**
