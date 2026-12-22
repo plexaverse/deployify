@@ -14,9 +14,13 @@
  * STORAGE_PROVISION_GATE_MODE:
  *
  *   'off'     - no check at all. Kill switch; zero extra reads.
- *   'audit'   - DEFAULT. Exactly today's behaviour. Violations are logged and nothing
- *               is ever blocked, so operators can size the blast radius first.
+ *   'audit'   - DEFAULT. Plan violations are only logged, so operators can size the blast
+ *               radius first. The hard limits below still apply.
  *   'enforce' - the request is rejected before any GCP call is made.
+ *
+ * Hard limits (HARD_LIMITS) hold for every plan, in 'audit' too. They sit at or above what
+ * the dashboard can send and exist so that one account cannot run up an open-ended bill or
+ * use up the Google quota every tenant shares.
  *
  * Non-breaking by construction:
  *   - The allowlist is the exact union of the <option> values StorageSection.tsx can
@@ -59,7 +63,36 @@ export const GCP_BILLED_STORAGE_TYPES: readonly string[] = [
     'cloud-sql-mysql',
     'memorystore-redis',
     'firestore',
+    // BigQuery is left out: an empty dataset costs nothing, and queries have their own limit.
+    'cloud-spanner',
+    'alloydb',
 ];
+
+function limitFromEnv(name: string, fallback: number): number {
+    const raw = (process.env[name] || '').trim();
+    const parsed = Number(raw);
+    return raw !== '' && Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
+
+/** Per account and per instance, whatever the plan. Each can be raised without a deploy. */
+export function getHardLimits() {
+    return {
+        /** Instances of one owner. A plan with a higher quota keeps its own number. */
+        instances: limitFromEnv('STORAGE_HARD_LIMIT_INSTANCES', 10),
+        replicasPerInstance: limitFromEnv('STORAGE_HARD_LIMIT_REPLICAS', 3),
+        cloudSqlVcpus: limitFromEnv('STORAGE_HARD_LIMIT_SQL_VCPUS', 8),
+        redisGb: limitFromEnv('STORAGE_HARD_LIMIT_REDIS_GB', 10),
+        /** 1000 units are one node. */
+        spannerUnits: limitFromEnv('STORAGE_HARD_LIMIT_SPANNER_UNITS', 3000),
+    };
+}
+
+/** vCPUs of a Cloud SQL machine type. Null when the name does not say. */
+export function cloudSqlVcpus(tier: string): number | null {
+    if (tier === 'db-f1-micro' || tier === 'db-g1-small') return 1;
+    const match = /^db-custom-(\d+)-\d+$/.exec(tier) || /^db-[a-z0-9-]+-(\d+)$/i.exec(tier);
+    return match ? Number(match[1]) : null;
+}
 
 /** Instances one account owner may have provisioned at once. Deliberately generous. */
 export const PROVISIONED_INSTANCE_QUOTA: Record<TierType, number> = {
@@ -73,7 +106,7 @@ export interface GateDecision {
     mode: ProvisionGateMode;
     /** True only in 'enforce'. In 'audit' a violation sets `violation` and leaves this false. */
     blocked: boolean;
-    violation?: 'tier' | 'quota' | 'highAvailability';
+    violation?: 'tier' | 'quota' | 'highAvailability' | 'size';
     status?: number;
     message?: string;
 }
@@ -200,6 +233,51 @@ export function decideProvisionQuota(
     };
 }
 
+/** Requested sizes, as they arrive in a request body: nothing about them is known yet. */
+export interface RequestedSize {
+    tier?: unknown;
+    nodes?: unknown;
+    processingUnits?: unknown;
+    memorySizeGb?: unknown;
+}
+
+/** Pure. `current` is what the connector already has; keeping that is never refused. */
+export function decideHardSize(
+    storageType: string,
+    requested: RequestedSize,
+    current: RequestedSize = {}
+): Omit<GateDecision, 'mode'> {
+    const limits = getHardLimits();
+    const refuse = (message: string) => ({ blocked: true, violation: 'size' as const, status: 400, message });
+    const given = (value: unknown) => value !== undefined && value !== null && value !== '' && value !== 0;
+
+    if (storageType.startsWith('cloud-sql') && given(requested.tier) && requested.tier !== current.tier) {
+        const tier = typeof requested.tier === 'string' ? requested.tier.trim() : '';
+        const vcpus = cloudSqlVcpus(tier);
+        if (!getCloudSqlTierAllowlist().has(tier) && (vcpus === null || vcpus > limits.cloudSqlVcpus)) {
+            return refuse(`This machine tier is not available. The largest one has ${limits.cloudSqlVcpus} vCPUs.`);
+        }
+    }
+
+    const numbers: [string, unknown, unknown, number, string][] = [];
+    if (storageType === 'cloud-spanner') {
+        numbers.push(['Spanner nodes', requested.nodes, current.nodes, limits.spannerUnits / 1000, '']);
+        numbers.push(['Spanner processing units', requested.processingUnits, current.processingUnits, limits.spannerUnits, '']);
+    }
+    if (storageType === 'memorystore-redis') {
+        numbers.push(['Redis memory', requested.memorySizeGb, current.memorySizeGb, limits.redisGb, ' GB']);
+    }
+    for (const [label, value, stored, max, unit] of numbers) {
+        if (!given(value) || value === stored) continue;
+        // Typed as a number, or it could be read differently here and by Google.
+        if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+            return refuse(`${label} must be a whole number of 1 or more.`);
+        }
+        if (value > max) return refuse(`${label} can be at most ${max}${unit}.`);
+    }
+    return { blocked: false };
+}
+
 /** Pure. Counts instances Deployify provisioned into its own GCP project. */
 export function countProvisionedInstances(
     projects: ReadonlyArray<Pick<Project, 'storageConfigs'>>
@@ -209,10 +287,19 @@ export function countProvisionedInstances(
         for (const storage of (project.storageConfigs || []) as StorageConfig[]) {
             if (!storage?.metadata?.provisioned) continue;
             if (!GCP_BILLED_STORAGE_TYPES.includes(storage.type)) continue;
-            count++;
+            count += 1 + countManagedReplicas(storage);
+            // A region move leaves the old instance running until somebody deletes it.
+            if (storage.metadata.supersededResourceName) count++;
         }
     }
     return count;
+}
+
+/** Replicas we run. An external one is only an address the user typed in. */
+export function countManagedReplicas(storage: Pick<StorageConfig, 'type' | 'metadata'>): number {
+    const replicas = storage.metadata?.replicas;
+    if (!Array.isArray(replicas) || !storage.type.startsWith('cloud-sql')) return 0;
+    return replicas.filter((r) => r && !r.connectionString).length;
 }
 
 /**
@@ -256,6 +343,8 @@ export interface ProvisionGateInput {
     /** Tier already persisted on this config. Undefined on create. */
     currentTier?: unknown;
     requestedHighAvailability?: unknown;
+    requestedSize?: RequestedSize;
+    currentSize?: RequestedSize;
     /** True for POST with provision=true (adds an instance), false for PATCH (scales one). */
     createsNewInstance: boolean;
 }
@@ -273,6 +362,13 @@ export async function checkStorageProvisionGate(input: ProvisionGateInput): Prom
 
     const isCloudSql = input.storageType.startsWith('cloud-sql');
 
+    const size = decideHardSize(
+        input.storageType,
+        { ...input.requestedSize, tier: input.requestedTier },
+        { ...input.currentSize, tier: input.currentTier }
+    );
+    if (size.blocked) return report({ mode, ...size }, input);
+
     // Plan-independent and free: run it before touching Firestore.
     if (isCloudSql) {
         const tierDecision = decideCloudSqlTier(
@@ -281,7 +377,10 @@ export async function checkStorageProvisionGate(input: ProvisionGateInput): Prom
             input.currentTier,
             getCloudSqlTierAllowlist()
         );
-        if (tierDecision.violation) return report(tierDecision, input);
+        if (tierDecision.violation) {
+            report(tierDecision, input);
+            if (tierDecision.blocked) return tierDecision;
+        }
     }
 
     // Only pay for the owner lookup when a plan-based check can actually fire.
@@ -294,7 +393,10 @@ export async function checkStorageProvisionGate(input: ProvisionGateInput): Prom
 
     if (haRelevant) {
         const haDecision = decideHighAvailability(mode, input.requestedHighAvailability, tier, haMinPlan);
-        if (haDecision.violation) return report(haDecision, input);
+        if (haDecision.violation) {
+            report(haDecision, input);
+            if (haDecision.blocked) return haDecision;
+        }
     }
 
     if (!input.createsNewInstance) return { mode, blocked: false };
@@ -303,6 +405,10 @@ export async function checkStorageProvisionGate(input: ProvisionGateInput): Prom
     if (quota === Infinity) return { mode, blocked: false };
 
     const count = await countOwnerProvisionedInstances(input.ownerUserId);
+    const hardQuota = Math.max(quota, getHardLimits().instances);
+    const hardDecision = decideProvisionQuota('enforce', tier, count, hardQuota);
+    if (hardDecision.blocked) return report({ ...hardDecision, mode }, input);
+
     const quotaDecision = decideProvisionQuota(mode, tier, count, quota);
     if (quotaDecision.violation) return report(quotaDecision, input);
 

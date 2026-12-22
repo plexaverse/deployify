@@ -187,6 +187,14 @@ export function decideInstanceLimits(
     return { mode, blocked: false };
 }
 
+function widerCaps(a: InstanceCaps, b: InstanceCaps): InstanceCaps {
+    return {
+        minInstances: Math.max(a.minInstances, b.minInstances),
+        maxInstances: Math.max(a.maxInstances, b.maxInstances),
+        alwaysOnVcpu: Math.max(a.alwaysOnVcpu, b.alwaysOnVcpu),
+    };
+}
+
 export interface ComputeGateInput {
     /** project.userId - the account the compute is billed to. Mirrors deploy-gate.ts. */
     ownerUserId: string;
@@ -217,8 +225,19 @@ export async function checkComputeResourceGate(input: ComputeGateInput): Promise
         const tier = await resolveOwnerTier(input.ownerUserId);
         if (!tier) return { mode, blocked: false };
 
-        const decision = decideInstanceLimits(mode, input.requested, input.current, getInstanceCaps(tier));
+        const caps = getInstanceCaps(tier);
+        const decision = decideInstanceLimits(mode, input.requested, input.current, caps);
         if (!decision.violation) return { mode, blocked: false };
+
+        // While plan limits are only logged, nobody gets past both their own plan and the pro
+        // plan: all tenants share one regional quota, so one app could stop the others.
+        if (!decision.blocked) {
+            const hard = decideInstanceLimits('enforce', input.requested, input.current, widerCaps(caps, getInstanceCaps(TIERS.pro)));
+            if (hard.blocked) {
+                console.warn(`[ComputeGate] owner=${input.ownerUserId} plan=${tier.id} violation=${hard.violation} blocked=true (hard limit)`);
+                return { ...hard, mode };
+            }
+        }
 
         const next = effectiveBounds(input.requested);
         console.warn(

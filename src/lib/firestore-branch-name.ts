@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
 
+/** The part of the name that says which project a preview database belongs to. */
+export function previewOwnerKey(projectId: string): string {
+    return createHash('sha256').update(projectId).digest('hex').slice(0, 10);
+}
+
 /**
  * Name of a preview Firestore database. All tenants' databases share one Google project, so the
  * name always carries a short hash of the owning project: PR 12 of two projects must not end up
@@ -9,7 +14,7 @@ export function firestoreBranchName(projectId: string, baseDatabase: string, tem
     if (!projectId) throw new Error('A preview Firestore database needs the project it belongs to');
     const clean = (s: string) => s.toLowerCase().replace(/[^a-z0-9-]/g, '-');
 
-    const owner = createHash('sha256').update(projectId).digest('hex').slice(0, 10);
+    const owner = previewOwnerKey(projectId);
     const pattern = (template || 'db-{identifier}').replace('{base}', baseDatabase === '(default)' ? 'default' : baseDatabase);
     const [before, after] = pattern.includes('{identifier}') ? pattern.split('{identifier}', 2) : [`${pattern}-`, null];
 

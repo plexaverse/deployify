@@ -16,9 +16,9 @@
  * `gcloud run deploy` fail. It ships behind COMPUTE_LIMIT_MODE:
  *
  *   'off'     - kill switch. Values pass through untouched and nothing is logged.
- *   'audit'   - DEFAULT. Byte-for-byte today's behaviour; over-ceiling values are only
- *               logged, so operators can size the real blast radius before enforcing.
+ *   'audit'   - over-ceiling values are only logged.
  *   'enforce' - numeric values above the ceiling are lowered to the ceiling.
+ *   unset     - the ceiling is applied, and the per-plan limits (compute-gate.ts) are logged.
  *
  * Absent, non-numeric or in-range values are returned untouched in every mode: the
  * historical fallbacks in cloudbuild.ts must keep producing the exact same argv.
@@ -27,13 +27,19 @@
 export type ComputeLimitMode = 'off' | 'audit' | 'enforce';
 
 /** Deliberately generous: above anything the dashboard offers, below anything abusive. */
-export const DEFAULT_MIN_INSTANCES_CEILING = 10;
+export const DEFAULT_MIN_INSTANCES_CEILING = 20; // the team plan's own limit
 export const DEFAULT_MAX_INSTANCES_CEILING = 100;
 
 export function getComputeLimitMode(): ComputeLimitMode {
     const raw = (process.env.COMPUTE_LIMIT_MODE || '').trim().toLowerCase();
     if (raw === 'off' || raw === 'enforce') return raw;
     return 'audit';
+}
+
+/** The absolute ceiling applies unless an operator turned it off by name. */
+export function getCeilingMode(): ComputeLimitMode {
+    const raw = (process.env.COMPUTE_LIMIT_MODE || '').trim().toLowerCase();
+    return raw === 'off' || raw === 'audit' ? raw : 'enforce';
 }
 
 function ceilingFromEnv(name: string, fallback: number): number {

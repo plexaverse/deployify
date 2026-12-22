@@ -5,6 +5,7 @@ import { checkProjectAccess } from '@/middleware/rbac';
 import { updateProject } from '@/lib/db';
 import { migrateInstanceToRegion } from '@/lib/gcp/cloudsql';
 import type { StorageConfig } from '@/types';
+import { checkStorageProvisionGate } from '@/lib/billing/provision-gate';
 
 /**
  * POST - Trigger regional migration for a Cloud SQL instance
@@ -47,6 +48,12 @@ export async function POST(
         const resourceName = resolveManagedResourceName(storage);
         if (!resourceName) {
             return NextResponse.json({ success: false, error: UNBOUND_RESOURCE_ERROR }, { status: 400 });
+        }
+
+        // The copy runs next to the old instance until somebody deletes that one.
+        const gate = await checkStorageProvisionGate({ ownerUserId: project.userId, storageType: storage.type, createsNewInstance: true });
+        if (gate.blocked) {
+            return NextResponse.json({ success: false, error: gate.message }, { status: gate.status || 403 });
         }
 
         const { operationName, targetInstanceName } = await migrateInstanceToRegion(resourceName, targetRegion);

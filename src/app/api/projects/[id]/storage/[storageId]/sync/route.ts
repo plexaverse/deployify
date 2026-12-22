@@ -20,6 +20,7 @@ import { syncResourceLabels } from '@/lib/gcp/labeling';
 import { sendEmail } from '@/lib/email/client';
 import { storageAlertEmail } from '@/lib/email/templates';
 import { getUserById } from '@/lib/db';
+import { checkStorageProvisionGate } from '@/lib/billing/provision-gate';
 
 /**
  * Sync storage provisioning status from GCP and check monitoring alerts
@@ -204,9 +205,10 @@ export async function GET(
                     if (configRegion && projectRegion && configRegion !== projectRegion) {
                         try {
                             const { migrateInstanceToRegion } = await import('@/lib/gcp/cloudsql');
-                            const resourceName = (storage.metadata?.resourceName as string);
+                            const resourceName = resolveManagedResourceName(storage);
+                            const gate = await checkStorageProvisionGate({ ownerUserId: project.userId, storageType: storage.type, createsNewInstance: true });
 
-                            if (resourceName) {
+                            if (resourceName && !gate.blocked) {
                                 console.log(`[AutoAlign] Triggering regional migration for ${storageId} from ${configRegion} to ${projectRegion}`);
                                 const { operationName, targetInstanceName } = await migrateInstanceToRegion(resourceName, projectRegion);
 

@@ -5,7 +5,7 @@ import { checkProjectAccess } from '@/middleware/rbac';
 import { getSecretValue } from '@/lib/gcp/secrets';
 import { ensureEphemeralDatabase as ensureSqlBranch } from '@/lib/gcp/cloudsql';
 import { ensureEphemeralDatabase as ensureFirestoreBranch } from '@/lib/gcp/firestore-admin';
-import { firestoreBranchName } from '@/lib/firestore-branch-name';
+import { firestoreBranchName, previewOwnerKey } from '@/lib/firestore-branch-name';
 import { runSeed } from '@/lib/gcp/seeding';
 import { getLatestDeployment } from '@/lib/db';
 import type { StorageConfig } from '@/types';
@@ -92,7 +92,10 @@ export async function POST(
             // The same name the deployment derives from the connection string.
             finalDbName = firestoreBranchName(id, baseDbName, storageConfig.branchingSettings.template, identifier);
 
-            await ensureFirestoreBranch(finalDbName, region);
+            await ensureFirestoreBranch(finalDbName, region, {
+                key: previewOwnerKey(id),
+                limit: Number(process.env.FIRESTORE_PREVIEW_DB_LIMIT) || 10,
+            });
             branchConn = `firestore://${finalDbName}`;
             message = `Ephemeral Firestore database ${finalDbName} ensured for ${identifier}`;
         } else if (storageConfig.type === 'memorystore-redis') {

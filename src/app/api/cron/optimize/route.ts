@@ -7,6 +7,7 @@ import { updateInstanceSettings as updateRedisSettings } from '@/lib/gcp/memorys
 import { logAuditEvent } from '@/lib/audit';
 import { securityHeaders } from '@/lib/security';
 import type { Project } from '@/types';
+import { decideHardSize } from '@/lib/billing/provision-gate';
 
 /**
  * Helper to get numeric order of tiers for comparison
@@ -188,6 +189,13 @@ export async function GET(request: NextRequest) {
                                     console.log(`[Auto-Pilot] Skipping ${autoScalingRec.type} for ${resourceName}: Target ${targetTier} is above maxTier ${maxTier}`);
                                     continue;
                                 }
+                            }
+
+                            // Nobody watches this grow, so it stops where the dashboard stops.
+                            const size = decideHardSize(storage.type, isRedis ? { memorySizeGb: parseInt(targetTier) } : { tier: targetTier });
+                            if (size.blocked) {
+                                console.log(`[Auto-Pilot] Skipping ${autoScalingRec.type} for ${resourceName}: ${size.message}`);
+                                continue;
                             }
 
                             console.log(`[Auto-Pilot] Applying ${autoScalingRec.type} to ${resourceName} (${storage.type}): ${autoScalingRec.currentTier} -> ${autoScalingRec.recommendedTier}`);

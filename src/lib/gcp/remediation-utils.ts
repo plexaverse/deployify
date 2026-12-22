@@ -6,6 +6,7 @@ import { grantCloudSqlInstanceUserRole, revokeProjectRole, grantProjectRole, res
 import { grantSecretAccess } from '@/lib/gcp/secrets';
 import { config } from '@/lib/config';
 import type { StorageConfig, Project } from '@/types';
+import { checkStorageProvisionGate } from '@/lib/billing/provision-gate';
 
 export interface RemediationResult {
     success: boolean;
@@ -410,6 +411,11 @@ export async function remediateRisk(
                 if (storage.type.includes('cloud-sql')) {
                     const instanceName = requireManagedResourceName(storage);
                     const projectRegion = project.region || config.gcp.region || 'asia-south1';
+
+                    const gate = await checkStorageProvisionGate({ ownerUserId: project.userId, storageType: storage.type, createsNewInstance: true });
+                    if (gate.blocked) {
+                        return { success: false, message: gate.message!, error: gate.message };
+                    }
 
                     const result = await migrateInstanceToRegion(instanceName, projectRegion);
 

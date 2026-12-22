@@ -4,7 +4,7 @@ import { getGcpAccessToken } from '@/lib/gcp/auth';
 import { getDockerfile } from '@/lib/dockerfiles';
 import { generateServiceName, isValidGcpRegion, sanitizeLabel } from '@/lib/utils';
 import { tenantCommandStep, type BuildStep } from '@/lib/gcp/tenant-step';
-import { clampInstanceBounds, getComputeLimitMode, getInstanceCeilings } from '@/lib/gcp/instance-limits';
+import { clampInstanceBounds, getCeilingMode, getInstanceCeilings } from '@/lib/gcp/instance-limits';
 import type { Deployment } from '@/types';
 import { gcpPath } from '@/lib/gcp/path';
 
@@ -171,12 +171,11 @@ export function generateCloudRunDeployConfig(buildConfig: BuildSubmissionConfig)
     // Autoscaler bounds are the only tenant-settable Cloud Run knobs with no upper
     // bound (cpu/memory are allowlisted by the PATCH route). Values already persisted
     // before that gate existed still flow through here, so the ceiling is applied at
-    // the point of use rather than by migrating Firestore. Off by default: with
-    // COMPUTE_LIMIT_MODE unset this returns the inputs untouched and only logs.
+    // the point of use rather than by migrating Firestore.
     const instanceBounds = clampInstanceBounds(
         resources?.minInstances !== undefined ? resources.minInstances : config.cloudRun.minInstances,
         resources?.maxInstances !== undefined ? resources.maxInstances : config.cloudRun.maxInstances,
-        getComputeLimitMode(),
+        getCeilingMode(),
         getInstanceCeilings(),
         `service=${serviceName}`
     );

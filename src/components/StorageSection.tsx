@@ -1693,13 +1693,13 @@ export function StorageSection({ projectId, projectRegion, onUpdate }: StorageSe
                                             ) : (
                                                 <div className="space-y-2">
                                                     <div className="flex items-center justify-between">
-                                                        <span className="text-[10px] font-bold text-[var(--muted-foreground)]">NODES (1-10)</span>
+                                                        <span className="text-[10px] font-bold text-[var(--muted-foreground)]">NODES (1-3)</span>
                                                         <span className="text-[12px] font-mono font-bold text-[var(--primary)]">{spannerNodes} NODE(S)</span>
                                                     </div>
                                                     <input
                                                         type="range"
                                                         min="1"
-                                                        max="10"
+                                                        max="3"
                                                         step="1"
                                                         value={spannerNodes}
                                                         onChange={(e) => setSpannerNodes(parseInt(e.target.value))}

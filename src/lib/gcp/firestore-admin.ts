@@ -116,7 +116,9 @@ export function validateDatabaseId(id: string): boolean {
  */
 export async function ensureEphemeralDatabase(
     databaseId: string,
-    region: string
+    region: string,
+    /** Google allows about 100 databases in the project all tenants share. */
+    owner?: { key: string; limit: number }
 ): Promise<void> {
     if (process.env.MOCK_DB === 'true') return;
 
@@ -130,6 +132,17 @@ export async function ensureEphemeralDatabase(
     });
 
     if (checkResponse.ok) return; // Already exists
+
+    if (owner) {
+        const list = await fetch(`${FIRESTORE_API}/${gcpPath`projects/${gcpProjectId}/databases`}`, {
+            headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        if (!list.ok) throw new Error('Could not check how many preview databases this project has');
+        const { databases = [] } = await list.json() as { databases?: { name: string }[] };
+        if (databases.filter((d) => d.name.split('/').pop()!.includes(owner.key)).length >= owner.limit) {
+            throw new Error(`This project already has ${owner.limit} preview databases. Delete one first.`);
+        }
+    }
 
     // 2. Create if not exists
     await createDatabase(databaseId, region);

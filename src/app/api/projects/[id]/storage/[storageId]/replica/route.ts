@@ -9,6 +9,7 @@ import { logAuditEvent } from '@/lib/audit';
 import { securityHeaders } from '@/lib/security';
 import type { StorageConfig } from '@/types';
 import { toPublicReplica } from '@/lib/public-project';
+import { checkStorageProvisionGate, countManagedReplicas, getHardLimits } from '@/lib/billing/provision-gate';
 
 /**
  * Trigger read replica creation for a Cloud SQL connector
@@ -65,6 +66,22 @@ export async function POST(
             const region = body.region || (storage.metadata?.region as string) || project.region || 'us-central1';
             const tier = body.tier || (storage.metadata?.tier as string) || 'db-f1-micro';
             const replicaInstanceName = `${masterInstanceName}-replica-${replicaSuffix}`;
+
+            // A replica is a paid instance like any other.
+            const maxReplicas = getHardLimits().replicasPerInstance;
+            if (countManagedReplicas(storage) >= maxReplicas) {
+                return NextResponse.json({ success: false, error: `A database can have at most ${maxReplicas} replicas` }, { status: 403 });
+            }
+            const gate = await checkStorageProvisionGate({
+                ownerUserId: project.userId,
+                storageType: storage.type,
+                requestedTier: tier,
+                currentTier: storage.metadata?.tier,
+                createsNewInstance: true,
+            });
+            if (gate.blocked) {
+                return NextResponse.json({ success: false, error: gate.message }, { status: gate.status || 403 });
+            }
 
             const operationName = await createReadReplica(masterInstanceName, replicaInstanceName, region, tier);
 

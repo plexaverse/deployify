@@ -114,13 +114,13 @@ export async function POST(
          * Standard Provisioning Flow
          */
         if (provision) {
-            // Plan gate: machine tier allowlist + per-account instance quota. No-op unless
-            // STORAGE_PROVISION_GATE_MODE=enforce; see src/lib/billing/provision-gate.ts.
+            // Size and number of paid instances; see src/lib/billing/provision-gate.ts.
             const gate = await checkStorageProvisionGate({
                 ownerUserId: project.userId,
                 storageType: type,
                 requestedTier: metadata?.tier,
                 requestedHighAvailability: metadata?.highAvailability,
+                requestedSize: metadata,
                 createsNewInstance: true,
             });
             if (gate.blocked) {
@@ -570,6 +570,8 @@ export async function PATCH(
                 requestedTier: metadata.tier,
                 currentTier: storage.metadata?.tier,
                 requestedHighAvailability: metadata.highAvailability,
+                requestedSize: metadata,
+                currentSize: storage.metadata,
                 createsNewInstance: false,
             });
             if (gate.blocked) {

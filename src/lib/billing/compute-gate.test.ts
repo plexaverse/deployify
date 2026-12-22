@@ -130,7 +130,7 @@ test('per-plan env override raises a cap without a deploy', async (t) => {
 
 test('deploy-time clamp is a no-op unless enforcing, and never inverts min/max', () => {
     const ceilings = getInstanceCeilings();
-    assert.deepStrictEqual(ceilings, { min: 10, max: 100 });
+    assert.deepStrictEqual(ceilings, { min: 20, max: 100 });
 
     // audit/off: byte-for-byte the argv cloudbuild.ts produces today.
     assert.deepStrictEqual(
@@ -144,7 +144,7 @@ test('deploy-time clamp is a no-op unless enforcing, and never inverts min/max',
 
     // enforce: lowered, never raised, and max stays >= min.
     const clamped = clampInstanceBounds(1000, 1000, 'enforce', ceilings, 'test');
-    assert.deepStrictEqual(clamped, { min: 10, max: 100, clamped: true });
+    assert.deepStrictEqual(clamped, { min: 20, max: 100, clamped: true });
     assert.strictEqual(Number(clamped.min) <= Number(clamped.max), true);
 
     // In-range values are returned untouched in every mode, including the config defaults.
