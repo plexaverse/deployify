@@ -5,6 +5,7 @@ import { tenantCommandStep, type BuildStep } from './tenant-step';
 import { getRepoContents } from '../github';
 import { gcpPath } from '@/lib/gcp/path';
 import { createMysqlConnection, createPgClient } from '@/lib/db-drivers';
+import { withBuildAccount } from '@/lib/gcp/tenant-identity';
 
 const CLOUD_BUILD_API = 'https://cloudbuild.googleapis.com/v1';
 
@@ -327,7 +328,7 @@ export async function runMigration(
                 'Authorization': `Bearer ${accessToken}`,
                 'Content-Type': 'application/json',
             },
-            body: JSON.stringify(buildConfig),
+            body: JSON.stringify(withBuildAccount(buildConfig)),
         }
     );
 
@@ -383,7 +384,7 @@ export async function runRollback(
                 'Authorization': `Bearer ${accessToken}`,
                 'Content-Type': 'application/json',
             },
-            body: JSON.stringify(buildConfig),
+            body: JSON.stringify(withBuildAccount(buildConfig)),
         }
     );
 

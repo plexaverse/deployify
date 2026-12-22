@@ -7,6 +7,7 @@ import { tenantCommandStep, type BuildStep } from '@/lib/gcp/tenant-step';
 import { clampInstanceBounds, getCeilingMode, getInstanceCeilings } from '@/lib/gcp/instance-limits';
 import type { Deployment } from '@/types';
 import { gcpPath } from '@/lib/gcp/path';
+import { withBuildAccount } from '@/lib/gcp/tenant-identity';
 
 const CLOUD_BUILD_API = 'https://cloudbuild.googleapis.com/v1';
 const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
@@ -73,6 +74,7 @@ interface BuildSubmissionConfig {
     };
     force?: boolean;
     deployifyProjectId?: string; // Stamps the deployify-project-id ownership label on the service
+    runtimeServiceAccount?: string; // Account the app runs as; it can already read its secrets
 }
 
 /**
@@ -106,6 +108,7 @@ export function generateCloudRunDeployConfig(buildConfig: BuildSubmissionConfig)
         resources,
         force = false,
         deployifyProjectId,
+        runtimeServiceAccount,
     } = buildConfig;
 
     // The region is written into shell commands and image names below. A bad value may already
@@ -509,7 +512,7 @@ for (const f of files) {
             dir: '/workspace',
         }]),
         // Ensure Cloud Run Service Agent and Default Compute SA have access to secrets and Cloud SQL
-        ...((secretResourceNames.length > 0 || cloudSqlInstances.length > 0) ? [{
+        ...(!runtimeServiceAccount && (secretResourceNames.length > 0 || cloudSqlInstances.length > 0) ? [{
             name: 'gcr.io/google.com/cloudsdktool/cloud-sdk',
             entrypoint: 'bash',
             args: [
@@ -575,6 +578,7 @@ for (const f of files) {
                 '--port', config.cloudRun.port.toString(),
                 '--timeout', `${config.cloudRun.timeout}s`,
                 ...ownershipLabelArgs,
+                ...(runtimeServiceAccount ? ['--service-account', runtimeServiceAccount] : []),
                 ...(healthCheckPath ? ['--startup-probe-path', healthCheckPath, '--liveness-probe-path', healthCheckPath] : []),
                 ...(cloudSqlInstances.length > 0 ? ['--add-cloudsql-instances', Array.from(new Set(cloudSqlInstances)).join(',')] : []),
                 ...(needsVpc ? [`--network=${vpcNetwork}`, `--subnet=${vpcSubnet}`, '--vpc-egress=private-ranges-only'] : []),
@@ -775,7 +779,7 @@ export async function submitCloudBuild(
                 'Authorization': `Bearer ${accessToken}`,
                 'Content-Type': 'application/json',
             },
-            body: JSON.stringify(buildConfig),
+            body: JSON.stringify(withBuildAccount(buildConfig)),
         }
     );
 

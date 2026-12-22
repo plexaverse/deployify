@@ -16,6 +16,7 @@ import { pollBuildStatus, simulateDeployment } from '@/lib/deployment';
 import { sendWebhookNotification } from '@/lib/webhooks';
 import { findSlugSquatConflict } from '@/lib/slug-registry';
 import { abortIfSuperseded, supersedeActiveDeployments, SUPERSEDED_MESSAGE } from '@/lib/deploy-concurrency';
+import { prepareRuntimeIdentity } from '@/lib/gcp/tenant-identity';
 
 interface RouteParams {
     params: Promise<{ id: string }>;
@@ -239,6 +240,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
                 const buildConfig = generateCloudRunDeployConfig({
                     projectSlug: projectSlug,
                     deployifyProjectId: project.id,
+                    runtimeServiceAccount: await prepareRuntimeIdentity(project.id, { runtimeSecrets, cloudSqlInstances }),
                     repoFullName: project.repoFullName,
                     branch: branch,
                     commitSha: commitSha,

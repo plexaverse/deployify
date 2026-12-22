@@ -32,6 +32,7 @@ import { logAuditEvent } from '@/lib/audit';
 import { checkGitDeployCap } from '@/lib/billing/deploy-gate';
 import { abortIfSuperseded, supersedeActiveDeployments, SUPERSEDED_MESSAGE } from '@/lib/deploy-concurrency';
 import { createMongoClient, createRedisClient } from '@/lib/db-drivers';
+import { prepareRuntimeIdentity } from '@/lib/gcp/tenant-identity';
 
 export async function POST(request: NextRequest) {
     try {
@@ -226,6 +227,7 @@ async function handlePushEvent(payload: GitHubPushEvent): Promise<void> {
         const buildConfig = generateCloudRunDeployConfig({
             projectSlug: projectSlug,
             deployifyProjectId: project.id,
+            runtimeServiceAccount: await prepareRuntimeIdentity(project.id, { runtimeSecrets, cloudSqlInstances }),
             repoFullName: project.repoFullName,
             branch,
             commitSha: head_commit.id,
@@ -715,6 +717,7 @@ async function handlePullRequestEvent(payload: GitHubPullRequestEvent): Promise<
             const buildConfig = generateCloudRunDeployConfig({
                 projectSlug: projectSlug,
                 deployifyProjectId: project.id,
+                runtimeServiceAccount: await prepareRuntimeIdentity(project.id, { runtimeSecrets, cloudSqlInstances }),
                 repoFullName: project.repoFullName,
                 branch: pull_request.head.ref,
                 commitSha: pull_request.head.sha,

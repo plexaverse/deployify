@@ -16,6 +16,7 @@ import { getProjectSlugForDeployment, validateRootDirectory, isValidGcpRegion } 
 import { checkComputeResourceGate } from '@/lib/billing/compute-gate';
 import { CronJobConfig, Project } from '@/types';
 import { toPublicProject } from '@/lib/public-project';
+import { deleteRuntimeIdentity } from '@/lib/gcp/tenant-identity';
 
 
 interface RouteParams {
@@ -405,6 +406,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
             for (const serviceName of plan.deletable) {
                 await deleteService(serviceName, accessToken, region);
             }
+            if (plan.skipped.length === 0) await deleteRuntimeIdentity(access.project.id);
         } catch (cleanupError) {
             console.error('Failed to cleanup GCP resources:', cleanupError);
             // We continue even if cleanup fails to ensure the project is deleted from DB
