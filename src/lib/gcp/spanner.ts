@@ -14,6 +14,7 @@ export async function createSpannerInstance(
         nodes?: number;
         processingUnits?: number;
         displayName?: string;
+        labels?: Record<string, string>;
     } = {}
 ): Promise<{ operationName: string; connectionString: string }> {
     if (process.env.MOCK_DB === 'true') {
@@ -36,7 +37,9 @@ export async function createSpannerInstance(
         displayName: string;
         nodeCount?: number;
         processingUnits?: number;
+        labels?: Record<string, string>;
     } = {
+        labels: options.labels,
         config: configName,
         displayName: options.displayName || instanceId.toUpperCase(),
     };

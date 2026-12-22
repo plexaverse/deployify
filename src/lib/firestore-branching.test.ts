@@ -12,37 +12,35 @@ describe('Firestore Branching Logic', () => {
         assert.strictEqual(validateDatabaseId('a'.repeat(64)), false); // Too long
     });
 
-    test('getBranchConnectionString should derive correct Firestore DB ID', () => {
-        const baseConn = 'firestore://(default)';
-        const settings = { enabled: true, template: 'db-{identifier}' };
+    const name = (template: string | undefined, context: { pullRequestNumber?: number; branch?: string }, projectId = 'project-a', base = 'prod-db') => {
+        const conn = getBranchConnectionString(`firestore://${base}`, 'firestore', { enabled: true, template }, { ...context, projectId });
+        assert.ok(conn.startsWith('firestore://'));
+        const id = conn.slice('firestore://'.length);
+        assert.ok(validateDatabaseId(id), id);
+        return id;
+    };
 
-        // PR context
-        const prConn = getBranchConnectionString(baseConn, 'firestore', settings, { pullRequestNumber: 123 });
-        assert.strictEqual(prConn, 'firestore://db-pr123');
-
-        // Branch context
-        const branchConn = getBranchConnectionString(baseConn, 'firestore', settings, { branch: 'feat/login' });
-        assert.strictEqual(branchConn, 'firestore://db-feat-login');
+    test('the name follows the template and always carries the project', () => {
+        assert.match(name('db-{identifier}', { pullRequestNumber: 123 }), /^db-[0-9a-f]{10}-pr123$/);
+        assert.match(name(undefined, { branch: 'feat/login' }), /^db-[0-9a-f]{10}-feat-login$/);
+        assert.match(name('{base}-preview-{identifier}', { pullRequestNumber: 5 }), /^prod-db-preview-[0-9a-f]{10}-pr5$/);
+        assert.match(name('{identifier}', { branch: '123-feat' }), /^db-[0-9a-f]{10}-123-feat$/);
+        assert.match(name('staging', { pullRequestNumber: 5 }), /^staging-[0-9a-f]{10}$/);
     });
 
-    test('getBranchConnectionString should handle custom templates', () => {
-        const baseConn = 'firestore://prod-db';
-        const settings = { enabled: true, template: '{base}-preview-{identifier}' };
-
-        const derived = getBranchConnectionString(baseConn, 'firestore', settings, { pullRequestNumber: 5 });
-        assert.strictEqual(derived, 'firestore://prod-db-preview-pr5');
+    test('two projects never share a preview database, whatever the template says', () => {
+        const victim = name('db-{identifier}', { pullRequestNumber: 12 }, 'project-b');
+        for (const template of ['db-{identifier}', 'staging', victim, `${victim}{identifier}`, `${victim.replace(/-pr12$/, '')}-{identifier}`]) {
+            assert.notStrictEqual(name(template, { pullRequestNumber: 12 }, 'project-a'), victim, template);
+        }
     });
 
-    test('getBranchConnectionString should ensure ID starts with a letter', () => {
-        const baseConn = 'firestore://(default)';
-        const settings = { enabled: true, template: '{identifier}' };
+    test('a long template or branch name never cuts off the pull request number', () => {
+        assert.match(name('a-very-long-prefix-that-goes-on-and-on-and-on-for-more-than-sixty-three-{identifier}', { pullRequestNumber: 4242 }), /-pr4242$/);
+        name('x-{identifier}-y', { branch: 'b'.repeat(200) });
+    });
 
-        // PR identifier 'pr123' starts with letter 'p', no prefix needed
-        const derivedPr = getBranchConnectionString(baseConn, 'firestore', settings, { pullRequestNumber: 123 });
-        assert.strictEqual(derivedPr, 'firestore://pr123');
-
-        // Branch identifier '123-feat' starts with number, should be prefixed
-        const derivedBranch = getBranchConnectionString(baseConn, 'firestore', settings, { branch: '123-feat' });
-        assert.strictEqual(derivedBranch, 'firestore://db-123-feat');
+    test('refuses to build a name without the project', () => {
+        assert.throws(() => getBranchConnectionString('firestore://a', 'firestore', { enabled: true }, { pullRequestNumber: 1 }));
     });
 });

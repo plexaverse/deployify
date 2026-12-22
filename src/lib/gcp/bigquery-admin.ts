@@ -21,7 +21,7 @@ function getBigQueryClient() {
 /**
  * Create a new BigQuery dataset
  */
-export async function createDataset(datasetId: string, location: string = 'US'): Promise<{ id: string, connectionString: string }> {
+export async function createDataset(datasetId: string, location: string = 'US', labels?: Record<string, string>): Promise<{ id: string, connectionString: string }> {
     if (process.env.MOCK_DB === 'true') {
         return {
             id: datasetId,
@@ -31,7 +31,7 @@ export async function createDataset(datasetId: string, location: string = 'US'):
 
     try {
         const bq = getBigQueryClient();
-        const [dataset] = await bq.createDataset(datasetId, { location });
+        const [dataset] = await bq.createDataset(datasetId, { location, labels });
         return {
             id: dataset.id || datasetId,
             connectionString: `bigquery://${dataset.id || datasetId}`

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { getGcpAccessToken } from './auth';
 import { config } from '@/lib/config';
 import { gcpPath } from '@/lib/gcp/path';
@@ -36,7 +37,8 @@ export interface AlloyDbInstance {
 export async function createCluster(
     clusterId: string,
     region: string,
-    vpcNetwork: string
+    vpcNetwork: string,
+    labels?: Record<string, string>
 ): Promise<{ operationName: string }> {
     if (process.env.MOCK_DB === 'true') {
         return {
@@ -56,8 +58,9 @@ export async function createCluster(
         },
         body: JSON.stringify({
             network: gcpPath`projects/${gcpProjectId}/global/networks/${vpcNetwork}`,
+            labels,
             initialUser: {
-                password: Math.random().toString(36).slice(-12) // Initial password (we use IAM auth mainly)
+                password: randomBytes(24).toString('base64url') // Never used: the app signs in with IAM
             }
         }),
     });

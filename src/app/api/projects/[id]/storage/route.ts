@@ -19,6 +19,8 @@ import type { StorageConfig } from '@/types';
 import { validateConnectorInput } from '@/lib/storage-input';
 import { isSafeGcpSegment } from '@/lib/gcp/path';
 import { toPublicStorageConfig } from '@/lib/public-project';
+import { claimKey, dropClaim, recordClaim, withoutClaim } from '@/lib/gcp/resource-claims';
+import { deployifyLabels } from '@/lib/gcp/labeling';
 
 // Generate unique ID for storage configs
 function generateStorageId(): string {
@@ -143,6 +145,7 @@ export async function POST(
                 return NextResponse.json({ error: 'Name can only contain letters, numbers, spaces, - and _.' }, { status: 400 });
             }
             resourceName = candidateResourceName;
+            const labels = deployifyLabels(project, environment);
 
             try {
                 let provisionResult;
@@ -150,20 +153,23 @@ export async function POST(
                     provisionResult = await createCloudSqlInstance(resourceName, 'postgres', targetRegion, {
                         highAvailability: metadata?.highAvailability,
                         pitrEnabled: metadata?.pitrEnabled,
-                        tier: metadata?.tier
+                        tier: metadata?.tier,
+                        labels
                     });
                     finalConnectionString = provisionResult.connectionString;
                 } else if (type === 'cloud-sql-mysql' && resourceName) {
                     provisionResult = await createCloudSqlInstance(resourceName, 'mysql', targetRegion, {
                         highAvailability: metadata?.highAvailability,
                         pitrEnabled: metadata?.pitrEnabled,
-                        tier: metadata?.tier
+                        tier: metadata?.tier,
+                        labels
                     });
                     finalConnectionString = provisionResult.connectionString;
                 } else if (type === 'memorystore-redis' && resourceName) {
                     const vpcNetwork = project.vpcNetwork || 'default';
                     provisionResult = await createMemorystoreInstance(resourceName, targetRegion, {
-                        authorizedNetwork: vpcNetwork
+                        authorizedNetwork: vpcNetwork,
+                        labels
                     });
                     finalConnectionString = provisionResult.connectionString;
                 } else if (type === 'firestore' && resourceName) {
@@ -172,13 +178,14 @@ export async function POST(
                 } else if (type === 'cloud-spanner' && resourceName) {
                     provisionResult = await createSpannerInstance(resourceName, targetRegion, {
                         nodes: metadata?.nodes,
-                        processingUnits: metadata?.processingUnits
+                        processingUnits: metadata?.processingUnits,
+                        labels
                     });
                     finalConnectionString = provisionResult.connectionString;
                 } else if (type === 'alloydb' && resourceName) {
                     const vpcNetwork = project.vpcNetwork || 'default';
                     // Step 1: Create Cluster
-                    const clusterResult = await createAlloyDbCluster(resourceName, targetRegion, vpcNetwork);
+                    const clusterResult = await createAlloyDbCluster(resourceName, targetRegion, vpcNetwork, labels);
                     operationName = clusterResult.operationName;
 
                     // Deriving initial connection string for AlloyDB (IAM Based)
@@ -187,7 +194,7 @@ export async function POST(
 
                     provisionResult = { operationName, connectionString: finalConnectionString };
                 } else if (type === 'bigquery' && resourceName) {
-                    const bqResult = await createBigQueryDataset(resourceName, targetRegion);
+                    const bqResult = await createBigQueryDataset(resourceName, targetRegion, labels);
                     finalConnectionString = bqResult.connectionString;
                     provisionResult = { connectionString: finalConnectionString, operationName: undefined };
                 } else if (type === 'neon' || type === 'supabase') {
@@ -260,7 +267,12 @@ export async function POST(
             updatedAt: new Date(),
         };
 
-        const storageConfigs = project.storageConfigs || [];
+        // The resource was just created, so older connectors with this name point at nothing.
+        const claim = resourceName ? claimKey(type, resourceName, newStorageConfig.metadata?.region as string) : null;
+        const storageConfigs = claim
+            ? withoutClaim(project.storageConfigs || [], claim, project.region)
+            : [...(project.storageConfigs || [])];
+        if (claim) await recordClaim(id, newStorageConfig, project.region);
         storageConfigs.push(newStorageConfig);
 
         // Initial Synchronization for External Connectors with autoSync enabled
@@ -353,6 +365,9 @@ export async function DELETE(
             return NextResponse.json({ error: 'Storage configuration not found' }, { status: 404 });
         }
 
+        // Set once the cloud resource is really gone.
+        let deletedClaim: string | null = null;
+
         // 1. Delete actual GCP Resource if requested and provisioned
         if (deleteResource && storageConfig.metadata?.provisioned) {
             try {
@@ -378,6 +393,8 @@ export async function DELETE(
                 } else if (storageConfig.type === 'bigquery') {
                     await deleteBigQueryDataset(resourceName);
                 }
+                deletedClaim = claimKey(storageConfig.type, resourceName, region);
+                if (deletedClaim) await dropClaim(id, deletedClaim);
             } catch (error) {
                 const msg = error instanceof Error ? error.message : String(error);
 
@@ -421,7 +438,9 @@ export async function DELETE(
         }
 
         // 3. Remove from Project in Firestore
-        const filteredConfigs = storageConfigs.filter((s: StorageConfig) => s.id !== storageId);
+        let filteredConfigs = storageConfigs.filter((s: StorageConfig) => s.id !== storageId);
+        // Clones of this connector must not keep a claim on a name somebody else can use next.
+        if (deletedClaim) filteredConfigs = withoutClaim(filteredConfigs, deletedClaim, project.region);
         await updateProject(id, { storageConfigs: filteredConfigs });
 
         await logAuditEvent(

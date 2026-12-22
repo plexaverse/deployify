@@ -17,6 +17,7 @@ import { config } from '@/lib/config';
 import type { QueryDocumentSnapshot, DocumentData, DocumentSnapshot, Firestore } from 'firebase-admin/firestore';
 import { gcpPath } from '@/lib/gcp/path';
 import { assertBuildMayConnect } from '@/lib/gcp/iam-connection';
+import { firestoreBranchName } from '@/lib/firestore-branch-name';
 // ============= User Operations =============
 
 export async function createUser(userData: Omit<User, 'id' | 'createdAt' | 'updatedAt'>): Promise<User> {
@@ -227,13 +228,16 @@ export async function cloneStorageConfig(
     const now = new Date();
 
     let connectionStringSecretId = storage.connectionStringSecretId;
+    const targetProjectId = overrides.targetProjectId || projectId;
+    const leavesProject = targetProjectId !== projectId;
 
     // Duplicating the secret in Secret Manager for isolation
     if (storage.connectionStringSecretId) {
         try {
             const sourceValue = await getSecretValue(storage.connectionStringSecretId);
             if (sourceValue) {
-                const newSecretId = `deployify-${projectId}-${newId}-conn`;
+                // Named after the project that will hold the clone, which is where it is deleted.
+                const newSecretId = `deployify-${targetProjectId}-${newId}-conn`;
                 connectionStringSecretId = await upsertSecret(newSecretId, sourceValue);
             }
         } catch (e) {
@@ -243,30 +247,44 @@ export async function cloneStorageConfig(
         }
     }
 
+    // In another project the clone may connect to the database but not manage it. Otherwise
+    // someone who left the team could still export, restore or delete it from their own project.
+    const { resourceName, connectsToResourceName, ...sharedMetadata } = storage.metadata || {};
+    const cloneMetadata: Record<string, unknown> = leavesProject
+        ? { ...sharedMetadata, provisioned: false, connectsToResourceName: resourceName || connectsToResourceName || null }
+        : { ...storage.metadata };
+    if (leavesProject) {
+        for (const key of ['replicas', 'discoveredReplicas', 'supersededResourceName', 'supersededAt', 'targetInstanceName', 'targetRegion', 'promotedReplicaName', 'promotedReplicaId']) {
+            delete cloneMetadata[key];
+        }
+    }
+    // There is nothing to copy: a clone in another project uses the same database.
+    const includeData = overrides.includeData && !leavesProject;
+
     const cloned: import('@/types').StorageConfig = {
         ...storage,
         id: newId,
         name: overrides.name || `${storage.name} (CLONE)`,
-        status: overrides.includeData ? 'provisioning' : 'active',
+        status: includeData ? 'provisioning' : 'active',
         environment: overrides.environment || storage.environment,
         envKey: overrides.envKey || storage.envKey,
         connectionStringSecretId,
         createdAt: now,
         updatedAt: now,
         metadata: {
-            ...storage.metadata,
+            ...cloneMetadata,
             operationName: undefined, // Clear operation tracking for clone
             lastOperation: undefined,
             clonedFrom: storageId,
-            includeData: overrides.includeData
+            includeData
         }
     };
 
-    if (overrides.targetProjectId && overrides.targetProjectId !== projectId) {
-        const targetProject = await getProjectById(overrides.targetProjectId);
+    if (leavesProject) {
+        const targetProject = await getProjectById(targetProjectId);
         if (targetProject) {
             const updatedConfigs = [...(targetProject.storageConfigs || []), cloned];
-            await updateProject(overrides.targetProjectId, { storageConfigs: updatedConfigs });
+            await updateProject(targetProjectId, { storageConfigs: updatedConfigs });
         }
     } else {
         const updatedConfigs = [...project.storageConfigs, cloned];
@@ -329,6 +347,8 @@ export async function getEnvVarsForDeployment(
 
     // 2. Process Storage configurations (Connectors)
     let storageConfigs = project.storageConfigs || [];
+    // The project a shared connector belongs to. Not read from metadata, which users can edit.
+    const sharedFrom = new Map<import('@/types').StorageConfig, string>();
 
     // Phase 134: Discovery Shared Connectors from other projects in the same team
     if (project.teamId) {
@@ -343,6 +363,7 @@ export async function getEnvVarsForDeployment(
                     name: `${s.name} (SHARED: ${tp.name.toUpperCase()})`,
                     metadata: { ...s.metadata, sharedFromProject: tp.id }
                 }));
+                sharedAnnotated.forEach(s => sharedFrom.set(s, tp.id));
                 storageConfigs = [...storageConfigs, ...sharedAnnotated];
             }
         }
@@ -409,7 +430,7 @@ export async function getEnvVarsForDeployment(
                             baseConnectionString,
                             storage.type,
                             storage.branchingSettings,
-                            context
+                            context && { ...context, projectId: sharedFrom.get(storage) || project.id }
                         );
                     }
                 } catch (e) {
@@ -487,10 +508,11 @@ export async function getEnvVarsForDeployment(
             if (storage.metadata?.vpcSubnet) vpcSubnet = storage.metadata.vpcSubnet as string;
         }
 
-        if (storage.type.includes('cloud-sql') && storage.metadata?.resourceName) {
+        const sqlInstance = storage.metadata?.resourceName || storage.metadata?.connectsToResourceName;
+        if (storage.type.includes('cloud-sql') && sqlInstance) {
             const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID || '';
             const region = (storage.metadata?.region as string) || project.region || 'us-central1';
-            const instanceName = storage.metadata.resourceName as string;
+            const instanceName = sqlInstance as string;
             cloudSqlInstances.push(`${gcpProjectId}:${region}:${instanceName}`);
         }
     }
@@ -560,7 +582,7 @@ export async function getMigrationsForDeployment(
                     connectionString,
                     storage.type,
                     storage.branchingSettings,
-                    context
+                    context && { ...context, projectId: project.id }
                 );
             }
 
@@ -588,7 +610,8 @@ export function getBranchConnectionString(
     baseConn: string,
     type: string,
     settings: import('@/types').StorageBranchingSettings,
-    context?: { branch?: string; pullRequestNumber?: number }
+    /** `projectId` is the project the connector belongs to. Firestore names are built from it. */
+    context?: { branch?: string; pullRequestNumber?: number; projectId?: string }
 ): string {
     if (!context || (!context.branch && !context.pullRequestNumber)) return baseConn;
 
@@ -646,16 +669,7 @@ export function getBranchConnectionString(
     if (type === 'firestore') {
         // baseConn format: firestore://databaseId
         const baseDbName = baseConn.replace('firestore://', '') || '(default)';
-        const template = settings.template || 'db-{identifier}';
-        const newDbName = template
-            .replace('{base}', baseDbName === '(default)' ? 'default' : baseDbName)
-            .replace('{identifier}', identifier)
-            .replace(/[^a-z0-9-]/g, '-')
-            .toLowerCase();
-
-        // Ensure it starts with a letter for Firestore validation
-        const finalId = /^[a-z]/.test(newDbName) ? newDbName : `db-${newDbName}`;
-        return `firestore://${finalId.replace(/^-+/, '')}`.substring(0, 75); // 75 = 12 (firestore://) + 63
+        return `firestore://${firestoreBranchName(context.projectId || '', baseDbName, settings.template, identifier)}`;
     }
 
     // 4. Redis / Memorystore (Branching via DB index 0-15)
@@ -1493,6 +1507,17 @@ export async function removeAliasFromOtherDeployments(
     if (count > 0) {
         await batch.commit();
     }
+}
+
+/** Whether a preview of this pull request was ever deployed. */
+export async function hasPreviewDeployment(projectId: string, pullRequestNumber: number): Promise<boolean> {
+    const snapshot = await getDb()
+        .collection(Collections.DEPLOYMENTS)
+        .where('projectId', '==', projectId)
+        .where('pullRequestNumber', '==', pullRequestNumber)
+        .limit(1)
+        .get();
+    return !snapshot.empty;
 }
 
 export async function listDeploymentsByProject(

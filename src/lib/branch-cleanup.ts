@@ -14,3 +14,8 @@ export function isEphemeralPrDatabase(
     if (!name || name === baseName) return false;
     return new RegExp(`pr${pullRequestNumber}(?![0-9])`, 'i').test(name);
 }
+
+/** The database number a Redis address selects. No number means 0. */
+export function redisIndex(connectionString: string): number {
+    return parseInt(new URL(connectionString).pathname.slice(1), 10) || 0;
+}

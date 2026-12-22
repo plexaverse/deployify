@@ -1610,7 +1610,8 @@ export async function GET(
 
                     const instance = await getMemorystoreInstance(resourceName, region);
                     if (instance.host) {
-                        const newConnectionString = `redis://${instance.host}:${instance.port || 6379}`;
+                        const { getConnectionString } = await import('@/lib/gcp/memorystore');
+                        const newConnectionString = await getConnectionString(resourceName, region, instance);
                         const { upsertSecret } = await import('@/lib/gcp/secrets');
                         await upsertSecret(`deployify-${id}-${storageId}-conn`, newConnectionString);
 

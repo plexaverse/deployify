@@ -3,6 +3,8 @@ import { config } from '@/lib/config';
 import { updateProject, getProjectById, listProjectsByTeam, listProjectsByUser } from '@/lib/db';
 import type { StorageConfig, Project } from '@/types';
 import { gcpPath } from '@/lib/gcp/path';
+import { claimKey, recordClaim, withoutClaim } from '@/lib/gcp/resource-claims';
+import { deployifyLabels } from '@/lib/gcp/labeling';
 
 /** Letters, digits, `_`, `-` and `.`; no shell metacharacters, and no leading `-` or `.`. */
 const DATABASE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}$/;
@@ -285,7 +287,8 @@ export async function ingestExternalToNative(
             {
                 tier: 'db-f1-micro', // Start small
                 highAvailability: false,
-                deletionProtectionEnabled: true
+                deletionProtectionEnabled: true,
+                labels: deployifyLabels(project, 'production')
             }
         );
 
@@ -311,7 +314,9 @@ export async function ingestExternalToNative(
             updatedAt: new Date()
         };
 
-        const updatedConfigs = [...(project.storageConfigs || []), newStorage];
+        const claim = claimKey(newStorage.type, targetInstanceName);
+        const updatedConfigs = [...(claim ? withoutClaim(project.storageConfigs || [], claim) : project.storageConfigs || []), newStorage];
+        await recordClaim(projectId, newStorage);
         await updateProject(projectId, { storageConfigs: updatedConfigs });
 
         // 3. Trigger Data Dump if no URI provided but source exists

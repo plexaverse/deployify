@@ -78,7 +78,7 @@ describe('Storage Branching Logic', () => {
        } as Project;
 
        const vars = await getEnvVarsForDeployment(mockProject, 'preview', { pullRequestNumber: 42 });
-       assert.strictEqual(vars.runtimeEnvVars.DATABASE_URL, 'firestore://db-pr42');
+       assert.match(vars.runtimeEnvVars.DATABASE_URL, /^firestore:\/\/db-[0-9a-f]{10}-pr42$/);
        assert.strictEqual(vars.runtimeSecrets?.DATABASE_URL, undefined);
    });
 

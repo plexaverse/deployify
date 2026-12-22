@@ -24,6 +24,9 @@ export const SERVER_OWNED_METADATA_KEYS = [
     'provisioned',
     'projectId',
     'resourceName',
+    // Same kind of name, for a connector that may connect to a resource but not manage it.
+    'connectsToResourceName',
+    'releasedResourceName',
     'excessiveRoles',
     'iamOverprivileged',
     'iamRoleVerified',

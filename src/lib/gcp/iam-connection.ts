@@ -83,6 +83,9 @@ function connectorOwnsInstance(connectionString: string, storage: StorageConfig)
     const gcpProject = parts.slice(0, -2).join(':');
     if (gcpProject !== (config.gcp.projectId || process.env.GCP_PROJECT_ID)) return true;
 
+    // A clone in another project may connect to the instance, although it does not manage it.
+    if (storage.metadata?.connectsToResourceName === instance) return true;
+
     const only = { storageConfigs: [storage] } as unknown as Project;
     if (resolveOwnedResourceNames(only, 'cloud-sql').has(instance)) return true;
     // AlloyDB records the cluster; its connection string names the primary instance.

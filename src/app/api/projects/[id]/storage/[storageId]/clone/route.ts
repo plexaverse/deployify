@@ -36,6 +36,12 @@ export async function POST(
 
         // Security: Verify access to target project if it's different from source project (BOLA fix)
         if (targetProjectId !== id) {
+            // The clone takes the database login out of this team.
+            if (access.role !== 'owner' && access.role !== 'admin') {
+                return NextResponse.json({
+                    error: 'Forbidden: Only owners and admins can clone a connector into another project'
+                }, { status: 403 });
+            }
             const targetAccess = await checkProjectAccess(session.user.id, targetProjectId);
             if (!targetAccess.allowed) {
                 return NextResponse.json({
@@ -56,7 +62,7 @@ export async function POST(
         }
 
         // Orchestrate "Clone with Data" export job if requested
-        if (overrides.includeData) {
+        if (overrides.includeData && targetProjectId === id) {
             try {
                 const project = access.project;
                 const sourceConfig = project.storageConfigs?.find(s => s.id === storageId);

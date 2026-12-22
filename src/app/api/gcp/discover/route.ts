@@ -4,6 +4,9 @@ import { checkProjectAccess } from '@/middleware/rbac';
 import { discoverResources } from '@/lib/gcp/discovery';
 import { checkResourceOwnership, isDiscoveryVisible } from '@/lib/gcp/resource-ownership';
 import { isGcpProjectId } from '@/lib/gcp/path';
+import { claimKey, dropClaim, withoutClaim } from '@/lib/gcp/resource-claims';
+import { updateProject } from '@/lib/db';
+import { config } from '@/lib/config';
 
 /**
  * GET - Discover database resources in a GCP project
@@ -160,6 +163,17 @@ export async function DELETE(request: NextRequest) {
             return NextResponse.json({
                 error: `Failed to reclaim resource: ${e instanceof Error ? e.message : 'Unknown error'}`
             }, { status: 500 });
+        }
+
+        // The name is free again, so no connector of this project may keep acting on it.
+        const key = claimKey(resourceType, resourceId, region);
+        if (key && (!gcpProjectId || gcpProjectId === (config.gcp.projectId || process.env.GCP_PROJECT_ID))) {
+            await dropClaim(projectId, key);
+            const configs = access.project.storageConfigs || [];
+            const released = withoutClaim(configs, key, access.project.region);
+            if (released.some((s, i) => s !== configs[i])) {
+                await updateProject(projectId, { storageConfigs: released });
+            }
         }
 
         const { logAuditEvent } = await import('@/lib/audit');

@@ -39,6 +39,7 @@ export async function createInstance(
         pitrEnabled?: boolean;
         deletionProtectionEnabled?: boolean;
         tier?: string;
+        labels?: Record<string, string>;
     } = {}
 ): Promise<{ operationName: string; connectionString: string }> {
     if (process.env.MOCK_DB === 'true') {
@@ -64,6 +65,7 @@ export async function createInstance(
             deletionProtectionEnabled: options.deletionProtectionEnabled ?? false,
             settings: {
                 tier: options.tier || 'db-f1-micro',
+                userLabels: options.labels,
                 availabilityType: options.highAvailability ? 'REGIONAL' : 'ZONAL',
                 backupConfiguration: {
                     enabled: true,

@@ -10,7 +10,7 @@ const MEMORYSTORE_API = 'https://redis.googleapis.com/v1';
 export async function createInstance(
     instanceName: string,
     region: string,
-    options: { ssl?: boolean; authorizedNetwork?: string } = {}
+    options: { ssl?: boolean; authorizedNetwork?: string; labels?: Record<string, string> } = {}
 ): Promise<{ operationName: string; connectionString: string }> {
     if (process.env.MOCK_DB === 'true') {
         return {
@@ -37,6 +37,9 @@ export async function createInstance(
             region,
             authorizedNetwork: networkPath,
             transitEncryptionMode: options.ssl ? 'SERVER_AUTHENTICATION' : 'DISABLED',
+            // Other tenants' apps can be on the same network, so the address alone must not be enough.
+            authEnabled: true,
+            labels: options.labels,
         }),
     });
 
@@ -117,7 +120,7 @@ export async function deleteInstance(
 export async function getInstance(
     instanceName: string,
     region: string
-): Promise<{ host?: string; port?: number; state?: string }> {
+): Promise<{ host?: string; port?: number; state?: string; authEnabled?: boolean }> {
     if (process.env.MOCK_DB === 'true') {
         return { host: '127.0.0.1', port: 6379, state: 'READY' };
     }
@@ -139,7 +142,30 @@ export async function getInstance(
         host: data.host,
         port: data.port || 6379,
         state: data.state,
+        authEnabled: data.authEnabled === true,
     };
+}
+
+/** The address an app connects to, with the password when the instance asks for one. */
+export async function getConnectionString(
+    instanceName: string,
+    region: string,
+    instance: { host?: string; port?: number; authEnabled?: boolean }
+): Promise<string> {
+    const address = `${instance.host}:${instance.port || 6379}`;
+    if (!instance.authEnabled) return `redis://${address}`;
+
+    const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
+    const name = gcpPath`projects/${gcpProjectId}/locations/${region}/instances/${instanceName}`;
+    const response = await fetch(`${MEMORYSTORE_API}/${name}/authString`, {
+        headers: { Authorization: `Bearer ${await getGcpAccessToken()}` },
+    });
+    const { authString } = response.ok ? await response.json() : { authString: '' };
+    if (!authString) {
+        // Saving the address without its password would cut the running app off.
+        throw new Error('Could not read the password of the Redis instance');
+    }
+    return `redis://:${encodeURIComponent(authString)}@${address}`;
 }
 
 /**

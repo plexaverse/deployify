@@ -12,6 +12,7 @@ import {
     getUserById,
     getEnvVarsForDeployment,
     getBranchConnectionString,
+    hasPreviewDeployment,
     getMigrationsForDeployment
 } from '@/lib/db';
 import { generateCloudRunDeployConfig, submitCloudBuild } from '@/lib/gcp/cloudbuild';
@@ -24,7 +25,7 @@ import { parseBranchFromRef, shouldAutoDeploy, getProjectSlugForDeployment, gene
 import { checkServiceClaim, SERVICE_CLAIM_ERROR } from '@/lib/gcp/service-claim';
 import type { GitHubPushEvent, GitHubPullRequestEvent } from '@/types';
 import { decrypt } from '@/lib/crypto';
-import { isEphemeralPrDatabase } from '@/lib/branch-cleanup';
+import { isEphemeralPrDatabase, redisIndex } from '@/lib/branch-cleanup';
 import { pollBuildStatus } from '@/lib/deployment';
 import { logAuditEvent } from '@/lib/audit';
 import { checkGitDeployCap } from '@/lib/billing/deploy-gate';
@@ -354,7 +355,7 @@ async function handlePullRequestEvent(payload: GitHubPullRequestEvent): Promise<
                                 baseConnectionString,
                                 storage.type,
                                 storage.branchingSettings,
-                                { pullRequestNumber: pull_request.number }
+                                { pullRequestNumber: pull_request.number, projectId: project.id }
                             );
 
                             const url = new URL(branchedConnectionString);
@@ -384,7 +385,7 @@ async function handlePullRequestEvent(payload: GitHubPullRequestEvent): Promise<
                                 baseConnectionString || 'firestore://(default)',
                                 storage.type,
                                 storage.branchingSettings,
-                                { pullRequestNumber: pull_request.number }
+                                { pullRequestNumber: pull_request.number, projectId: project.id }
                             );
 
                             const databaseId = branchedConnectionString.replace('firestore://', '');
@@ -418,8 +419,16 @@ async function handlePullRequestEvent(payload: GitHubPullRequestEvent): Promise<
                                 baseConnectionString,
                                 storage.type,
                                 storage.branchingSettings,
-                                { pullRequestNumber: pull_request.number }
+                                { pullRequestNumber: pull_request.number, projectId: project.id }
                             );
+
+                            // The index is shared by several pull requests and may even be the one the
+                            // app itself uses, so only a preview that really ran may empty it.
+                            if (redisIndex(branchedConnectionString) === redisIndex(baseConnectionString)
+                                || !(await hasPreviewDeployment(project.id, pull_request.number))) {
+                                console.warn(`[Cleanup] Keeping Redis data of ${storage.name}: PR #${pull_request.number} had no database of its own.`);
+                                continue;
+                            }
 
                             console.log(`[Cleanup] Flushing ephemeral Redis DB for ${storage.name}`);
                             const redis = await createRedisClient(branchedConnectionString, {
@@ -454,7 +463,7 @@ async function handlePullRequestEvent(payload: GitHubPullRequestEvent): Promise<
                                 baseConnectionString,
                                 storage.type,
                                 storage.branchingSettings,
-                                { pullRequestNumber: pull_request.number }
+                                { pullRequestNumber: pull_request.number, projectId: project.id }
                             );
 
                             console.log(`[Cleanup] Dropping ephemeral MongoDB database for ${storage.name}`);

@@ -4,7 +4,8 @@ import { getSession } from '@/lib/auth';
 import { checkProjectAccess } from '@/middleware/rbac';
 import { getSecretValue } from '@/lib/gcp/secrets';
 import { ensureEphemeralDatabase as ensureSqlBranch } from '@/lib/gcp/cloudsql';
-import { ensureEphemeralDatabase as ensureFirestoreBranch, validateDatabaseId } from '@/lib/gcp/firestore-admin';
+import { ensureEphemeralDatabase as ensureFirestoreBranch } from '@/lib/gcp/firestore-admin';
+import { firestoreBranchName } from '@/lib/firestore-branch-name';
 import { runSeed } from '@/lib/gcp/seeding';
 import { getLatestDeployment } from '@/lib/db';
 import type { StorageConfig } from '@/types';
@@ -88,16 +89,8 @@ export async function POST(
             // SECURITY: '(default)' is Deployify's own control-plane Firestore. A connector with
             // no server-written resourceName must not resolve to it.
             const baseDbName = requireManagedResourceName(storageConfig);
-            const template = storageConfig.branchingSettings.template || 'db-{identifier}';
-
-            const branchDbName = template
-                .replace('{base}', baseDbName === '(default)' ? 'default' : baseDbName)
-                .replace('{identifier}', identifier)
-                .replace(/[^a-z0-9-]/g, '-')
-                .toLowerCase();
-
-            // Validate ID (Firestore IDs must start with letter)
-            finalDbName = validateDatabaseId(branchDbName) ? branchDbName : `db-${branchDbName}`.substring(0, 63);
+            // The same name the deployment derives from the connection string.
+            finalDbName = firestoreBranchName(id, baseDbName, storageConfig.branchingSettings.template, identifier);
 
             await ensureFirestoreBranch(finalDbName, region);
             branchConn = `firestore://${finalDbName}`;
