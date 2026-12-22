@@ -1,11 +1,10 @@
-import { Client as PgClient } from 'pg';
-import mysql from 'mysql2/promise';
 import { Migration, StorageType } from '@/types';
 import { getGcpAccessToken } from './auth';
 import { config } from '@/lib/config';
 import { tenantCommandStep, type BuildStep } from './tenant-step';
 import { getRepoContents } from '../github';
 import { gcpPath } from '@/lib/gcp/path';
+import { createMysqlConnection, createPgClient } from '@/lib/db-drivers';
 
 const CLOUD_BUILD_API = 'https://cloudbuild.googleapis.com/v1';
 
@@ -114,7 +113,7 @@ async function getAppliedMigrations(
     const isMysql = storageType.includes('mysql') || storageType === 'planetscale';
 
     if (isPostgres) {
-        const client = new PgClient({ connectionString });
+        const client = await createPgClient({ connectionString });
         try {
             await client.connect();
 
@@ -151,7 +150,7 @@ async function getAppliedMigrations(
             await client.end().catch(() => {});
         }
     } else if (isMysql) {
-        const connection = await mysql.createConnection(connectionString);
+        const connection = await createMysqlConnection(connectionString);
         try {
             // Check for Prisma
             const [prismaTables] = await connection.execute("SELECT table_name FROM information_schema.tables WHERE table_name = '_prisma_migrations' AND table_schema = DATABASE()");

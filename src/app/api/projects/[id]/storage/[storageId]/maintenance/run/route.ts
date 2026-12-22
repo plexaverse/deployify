@@ -4,6 +4,7 @@ import { checkProjectAccess } from '@/middleware/rbac';
 import { getSecretValue } from '@/lib/gcp/secrets';
 import { logAuditEvent } from '@/lib/audit';
 import type { StorageConfig } from '@/types';
+import { createMysqlConnection, createPgClient } from '@/lib/db-drivers';
 
 /**
  * Execute safe database maintenance operations (REINDEX, OPTIMIZE)
@@ -77,8 +78,7 @@ export async function POST(
 
         try {
             if (isPostgres) {
-                const { Client } = await import('pg');
-                const client = new Client({
+                const client = await createPgClient({
                     connectionString,
                     ssl: storage.ssl ? { rejectUnauthorized: false } : false
                 });
@@ -90,8 +90,7 @@ export async function POST(
                     await client.end().catch(() => {});
                 }
             } else {
-                const mysql = await import('mysql2/promise');
-                const connection = await mysql.createConnection(connectionString);
+                const connection = await createMysqlConnection(connectionString);
                 try {
                     await connection.execute(command);
                 } finally {

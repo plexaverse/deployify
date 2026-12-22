@@ -3,9 +3,8 @@ import type { StorageConfig } from '@/types';
 import { assertTrustedIamTarget, parseIamConnectionString } from './iam-connection';
 import { config } from '@/lib/config';
 import type { Backup } from '@/types';
-import { Client as PgClient } from 'pg';
-import mysql from 'mysql2/promise';
 import { gcpPath } from '@/lib/gcp/path';
+import { createMysqlConnection, createPgClient } from '@/lib/db-drivers';
 
 const CLOUD_SQL_API = 'https://sqladmin.googleapis.com/v1';
 
@@ -950,7 +949,7 @@ export async function getActiveSessions(
     }
 
     if (dbType === 'postgres') {
-        const client = new PgClient(sqlConfig);
+        const client = await createPgClient(sqlConfig);
         try {
             await client.connect();
             const res = await client.query(`
@@ -981,7 +980,7 @@ export async function getActiveSessions(
             await client.end().catch(() => {});
         }
     } else {
-        const connection = await mysql.createConnection(sqlConfig);
+        const connection = await createMysqlConnection(sqlConfig);
         try {
             const [rows] = await connection.execute(`
                 SELECT
@@ -1074,7 +1073,7 @@ export async function terminateSession(
     }
 
     if (dbType === 'postgres') {
-        const client = new PgClient(sqlConfig);
+        const client = await createPgClient(sqlConfig);
         try {
             await client.connect();
             await client.query('SELECT pg_terminate_backend($1)', [parseInt(sessionId, 10)]);
@@ -1086,7 +1085,7 @@ export async function terminateSession(
             await client.end().catch(() => {});
         }
     } else {
-        const connection = await mysql.createConnection(sqlConfig);
+        const connection = await createMysqlConnection(sqlConfig);
         try {
             const id = parseInt(sessionId, 10);
             await connection.execute(`KILL ${id}`);

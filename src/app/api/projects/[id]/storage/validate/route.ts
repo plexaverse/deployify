@@ -27,6 +27,11 @@ export async function POST(
             return NextResponse.json({ error: access.error }, { status: access.status });
         }
 
+        // A pre-flight check for adding a connector, which viewers cannot do.
+        if (access.role === 'viewer') {
+            return NextResponse.json({ error: 'Forbidden: Viewers cannot test connections' }, { status: 403 });
+        }
+
         const body = await request.json();
         const { type, connectionString } = body;
         const metadata = sanitizeClientMetadata(body.metadata, `validate project ${projectId}`);

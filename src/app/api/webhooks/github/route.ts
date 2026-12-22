@@ -29,6 +29,7 @@ import { pollBuildStatus } from '@/lib/deployment';
 import { logAuditEvent } from '@/lib/audit';
 import { checkGitDeployCap } from '@/lib/billing/deploy-gate';
 import { abortIfSuperseded, supersedeActiveDeployments, SUPERSEDED_MESSAGE } from '@/lib/deploy-concurrency';
+import { createMongoClient, createRedisClient } from '@/lib/db-drivers';
 
 export async function POST(request: NextRequest) {
     try {
@@ -421,8 +422,7 @@ async function handlePullRequestEvent(payload: GitHubPullRequestEvent): Promise<
                             );
 
                             console.log(`[Cleanup] Flushing ephemeral Redis DB for ${storage.name}`);
-                            const Redis = (await import('ioredis')).default;
-                            const redis = new Redis(branchedConnectionString, {
+                            const redis = await createRedisClient(branchedConnectionString, {
                                 maxRetriesPerRequest: 1,
                                 connectTimeout: 5000,
                                 retryStrategy: () => null
@@ -458,8 +458,7 @@ async function handlePullRequestEvent(payload: GitHubPullRequestEvent): Promise<
                             );
 
                             console.log(`[Cleanup] Dropping ephemeral MongoDB database for ${storage.name}`);
-                            const { MongoClient } = await import('mongodb');
-                            const client = new MongoClient(branchedConnectionString, { serverSelectionTimeoutMS: 5000 });
+                            const client = await createMongoClient(branchedConnectionString, { serverSelectionTimeoutMS: 5000 });
                             await client.connect();
                             const dbName = new URL(branchedConnectionString).pathname.split('/')[1];
                             const baseDbName = new URL(baseConnectionString).pathname.split('/')[1];

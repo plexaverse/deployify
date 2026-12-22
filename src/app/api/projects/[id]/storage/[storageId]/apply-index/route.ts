@@ -5,8 +5,8 @@ import { getSecretValue } from '@/lib/gcp/secrets';
 import { getGcpAccessToken } from '@/lib/gcp/auth';
 import { assertTrustedIamTarget, parseIamConnectionString } from '@/lib/gcp/iam-connection';
 import type { StorageConfig } from '@/types';
-import { Client as PgClient, ClientConfig as PgClientConfig } from 'pg';
-import mysql, { ConnectionOptions as MysqlConnectionOptions } from 'mysql2/promise';
+import type { ClientConfig as PgClientConfig } from 'pg';
+import type { ConnectionOptions as MysqlConnectionOptions } from 'mysql2/promise';
 import {
     quotePostgresIdentifier,
     quoteMysqlIdentifier,
@@ -14,6 +14,7 @@ import {
     getCustomIndexSqlMode,
     InvalidSqlIdentifierError
 } from '@/lib/utils/sql-identifiers';
+import { createMysqlConnection, createPgClient } from '@/lib/db-drivers';
 
 /**
  * POST - Apply an index to a table (One-Click SQL Optimization)
@@ -151,7 +152,7 @@ export async function POST(
                     };
                 }
 
-                const client = new PgClient(pgConfig);
+                const client = await createPgClient(pgConfig);
                 await client.connect();
                 try {
                     await client.query(sql);
@@ -176,9 +177,7 @@ export async function POST(
                     };
                 }
 
-                const connection = typeof mysqlConfig === 'string'
-                    ? await mysql.createConnection(mysqlConfig)
-                    : await mysql.createConnection(mysqlConfig);
+                const connection = await createMysqlConnection(mysqlConfig);
                 try {
                     await connection.query(sql);
                 } finally {

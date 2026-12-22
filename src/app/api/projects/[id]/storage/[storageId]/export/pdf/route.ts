@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { checkProjectAccess } from '@/middleware/rbac';
 import PDFDocument from 'pdfkit';
+import { MAX_ROWS } from '@/lib/data-lab/limits';
+
+const MAX_COLUMNS = 200;
 
 export async function POST(
     request: NextRequest,
@@ -25,6 +28,11 @@ export async function POST(
 
         if (!results || !Array.isArray(results) || results.length === 0) {
             return NextResponse.json({ error: 'No results to export' }, { status: 400 });
+        }
+
+        // Data Lab never shows more than this, and drawing a page blocks the whole server.
+        if (results.length > MAX_ROWS || Object.keys(results[0] ?? {}).length > MAX_COLUMNS) {
+            return NextResponse.json({ error: `Too much to export: the limit is ${MAX_ROWS} rows and ${MAX_COLUMNS} columns` }, { status: 413 });
         }
 
         const doc = new PDFDocument({ margin: 30, size: 'A4' });

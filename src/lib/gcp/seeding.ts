@@ -2,6 +2,7 @@ import { config } from '@/lib/config';
 import { getGcpAccessToken } from './auth';
 import { tenantCommandStep } from './tenant-step';
 import { gcpPath } from '@/lib/gcp/path';
+import { createMysqlConnection, createPgClient } from '@/lib/db-drivers';
 
 const CLOUD_BUILD_API = 'https://cloudbuild.googleapis.com/v1';
 
@@ -81,8 +82,7 @@ export async function anonymizeData(
     const salt = process.env.ANONYMIZATION_SALT || 'deployify-salt';
 
     if (isPostgres) {
-        const { Client } = await import('pg');
-        const client = new Client({
+        const client = await createPgClient({
             connectionString,
             ssl: { rejectUnauthorized: true }
         });
@@ -99,8 +99,7 @@ export async function anonymizeData(
             await client.end();
         }
     } else if (isMysql) {
-        const mysql = await import('mysql2/promise');
-        const connection = await mysql.createConnection(connectionString);
+        const connection = await createMysqlConnection(connectionString);
 
         try {
             for (const config of tableConfig) {

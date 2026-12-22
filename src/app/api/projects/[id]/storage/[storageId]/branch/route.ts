@@ -9,6 +9,7 @@ import { runSeed } from '@/lib/gcp/seeding';
 import { getLatestDeployment } from '@/lib/db';
 import type { StorageConfig } from '@/types';
 import { assertBuildMayConnect } from '@/lib/gcp/iam-connection';
+import { createMongoClient } from '@/lib/db-drivers';
 
 /**
  * POST - Trigger provisioning of an ephemeral storage branch
@@ -333,8 +334,7 @@ export async function POST(
 
                 // Explicitly establish MongoDB database context (idempotent)
                 if (process.env.MOCK_DB !== 'true') {
-                    const { MongoClient } = await import('mongodb');
-                    const client = new MongoClient(branchConn, { serverSelectionTimeoutMS: 5000 });
+                    const client = await createMongoClient(branchConn, { serverSelectionTimeoutMS: 5000 });
                     await client.connect();
                     const db = client.db(finalDbName);
                     // Just a ping to ensure connectivity and context

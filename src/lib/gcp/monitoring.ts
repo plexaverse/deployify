@@ -5,6 +5,8 @@ import { getSecretValue } from './secrets';
 import { calculateEWMA, isDegraded } from './health-utils';
 import type { StorageAlertSettings, ResourceDormancy, WorkloadProfile, ConnectionLeakReport, ReliabilityMetrics, SaturationRisk, AntiPatternReport, QueryAntiPattern } from '@/types';
 import { gcpPath } from '@/lib/gcp/path';
+import { createMongoClient, createMysqlConnection, createPgClient } from '@/lib/db-drivers';
+import { getConnectorFirestore } from '@/lib/gcp/connector-firestore';
 
 const MONITORING_API = 'https://monitoring.googleapis.com/v3';
 
@@ -208,51 +210,6 @@ export async function fetchSqlTierPricing(tier: string): Promise<number> {
 }
 
 /**
- * Estimate BigQuery query cost using dry-run (Phase 164)
- */
-export async function estimateBigQueryCost(
-    query: string,
-    location: string = 'US'
-): Promise<{ bytesScanned: number, estimatedCost: number }> {
-    if (process.env.MOCK_DB === 'true') {
-        const bytes = Math.floor(Math.random() * 1024 * 1024 * 1024 * 50); // 50GB
-        return {
-            bytesScanned: bytes,
-            estimatedCost: parseFloat(((bytes / (1024 * 1024 * 1024 * 1024)) * 6.25).toFixed(4))
-        };
-    }
-
-    try {
-        const { BigQuery } = await import('@google-cloud/bigquery');
-        const bq = new BigQuery({
-            projectId: config.gcp.projectId || process.env.GCP_PROJECT_ID,
-            credentials: {
-                client_email: config.firebase.clientEmail,
-                private_key: config.firebase.privateKey?.replace(/\\n/g, '\n'),
-            },
-        });
-
-        const [job] = await bq.createQueryJob({
-            query,
-            location,
-            dryRun: true
-        });
-
-        const bytesScanned = parseInt(job.metadata.statistics.totalBytesProcessed);
-        // BigQuery pricing is $6.25 per TB (on-demand)
-        const estimatedCost = (bytesScanned / (1024 * 1024 * 1024 * 1024)) * 6.25;
-
-        return {
-            bytesScanned,
-            estimatedCost: parseFloat(estimatedCost.toFixed(4))
-        };
-    } catch (e) {
-        console.error('[BigQueryCostEstimation] Failed:', e);
-        return { bytesScanned: 0, estimatedCost: 0 };
-    }
-}
-
-/**
  * Autonomously discover BigQuery optimizations from telemetry fingerprints (Phase 164)
  */
 export async function discoverBigQueryOptimizations(
@@ -437,8 +394,7 @@ export async function discoverSensitiveData(
             const dbType = (storage.type.includes('postgres') || storage.type === 'alloydb' || storage.type === 'supabase' || storage.type === 'neon') ? 'postgres' : 'mysql';
 
             if (dbType === 'postgres') {
-                const { Client } = await import('pg');
-                const client = new Client({
+                const client = await createPgClient({
                     connectionString,
                     ssl: storage.ssl ? { rejectUnauthorized: false } : false,
                     connectionTimeoutMillis: 5000
@@ -465,8 +421,7 @@ export async function discoverSensitiveData(
                     await client.end().catch(() => {});
                 }
             } else {
-                const mysql = await import('mysql2/promise');
-                const connection = await mysql.createConnection(connectionString);
+                const connection = await createMysqlConnection(connectionString);
                 try {
                     // eslint-disable-next-line @typescript-eslint/no-explicit-any
                     const [tables]: any = await connection.execute("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() LIMIT 10");
@@ -573,9 +528,8 @@ export async function discoverSensitiveData(
                 }
             }
         } else if (storage.type === 'firestore') {
-            const { getDb } = await import('@/lib/firebase');
-            const db = getDb();
-            const collections = await db.listCollections();
+            const db = getConnectorFirestore(storage);
+            const collections = db ? await db.listCollections() : [];
 
             for (const col of collections.slice(0, 5)) {
                 const snapshot = await col.limit(5).get();
@@ -2771,8 +2725,7 @@ export async function discoverArchivalCandidates(
             const isPostgres = storage.type.includes('postgres') || storage.type === 'alloydb' || storage.type === 'supabase' || storage.type === 'neon';
 
             if (isPostgres) {
-                const { Client } = await import('pg');
-                const client = new Client({
+                const client = await createPgClient({
                     connectionString,
                     ssl: storage.ssl ? { rejectUnauthorized: false } : false,
                     connectionTimeoutMillis: 5000
@@ -2822,8 +2775,7 @@ export async function discoverArchivalCandidates(
                     await client.end().catch(() => {});
                 }
             } else {
-                const mysql = await import('mysql2/promise');
-                const connection = await mysql.createConnection(connectionString);
+                const connection = await createMysqlConnection(connectionString);
                 try {
                     const [rows] = await connection.execute(`
                         SELECT
@@ -2914,8 +2866,7 @@ export async function discoverStatisticsDrift(
             const isPostgres = storage.type.includes('postgres') || storage.type === 'alloydb' || storage.type === 'supabase' || storage.type === 'neon';
 
             if (isPostgres) {
-                const { Client } = await import('pg');
-                const client = new Client({
+                const client = await createPgClient({
                     connectionString,
                     ssl: storage.ssl ? { rejectUnauthorized: false } : false,
                     connectionTimeoutMillis: 5000
@@ -2954,8 +2905,7 @@ export async function discoverStatisticsDrift(
                     await client.end().catch(() => {});
                 }
             } else {
-                const mysql = await import('mysql2/promise');
-                const connection = await mysql.createConnection(connectionString);
+                const connection = await createMysqlConnection(connectionString);
                 try {
                     // MySQL stale statistics estimation via information_schema
                     const [rows] = await connection.execute(`
@@ -3078,8 +3028,7 @@ export async function discoverDeadlocks(
         try {
             const isPostgres = storage.type.includes('postgres') || storage.type === 'alloydb' || storage.type === 'supabase' || storage.type === 'neon';
             if (isPostgres) {
-                const { Client } = await import('pg');
-                const client = new Client({
+                const client = await createPgClient({
                     connectionString,
                     ssl: storage.ssl ? { rejectUnauthorized: false } : false,
                     connectionTimeoutMillis: 5000
@@ -3234,8 +3183,7 @@ export async function discoverIndexBloat(
             const isPostgres = storage.type.includes('postgres') || storage.type === 'alloydb' || storage.type === 'supabase' || storage.type === 'neon';
 
             if (isPostgres) {
-                const { Client } = await import('pg');
-                const client = new Client({
+                const client = await createPgClient({
                     connectionString,
                     ssl: storage.ssl ? { rejectUnauthorized: false } : false,
                     connectionTimeoutMillis: 5000
@@ -3305,8 +3253,7 @@ export async function discoverIndexBloat(
                     await client.end().catch(() => {});
                 }
             } else {
-                const mysql = await import('mysql2/promise');
-                const connection = await mysql.createConnection(connectionString);
+                const connection = await createMysqlConnection(connectionString);
                 try {
                     // MySQL Index/Table Fragmentation (DATA_FREE)
                     const [rows] = await connection.execute(`
@@ -3400,8 +3347,7 @@ export async function discoverUnusedIndexes(
             const isPostgres = storage.type.includes('postgres') || storage.type === 'alloydb' || storage.type === 'supabase' || storage.type === 'neon';
 
             if (isPostgres) {
-                const { Client } = await import('pg');
-                const client = new Client({
+                const client = await createPgClient({
                     connectionString,
                     ssl: storage.ssl ? { rejectUnauthorized: false } : false,
                     connectionTimeoutMillis: 5000
@@ -3479,8 +3425,7 @@ export async function discoverUnusedIndexes(
                     await client.end().catch(() => {});
                 }
             } else {
-                const mysql = await import('mysql2/promise');
-                const connection = await mysql.createConnection(connectionString);
+                const connection = await createMysqlConnection(connectionString);
                 try {
                     // MySQL performance_schema for unused indexes
                     const [rows] = await connection.execute(`
@@ -3732,9 +3677,8 @@ export async function discoverNoSqlSchema(
 
     try {
         if (storage.type === 'firestore') {
-            const { getDb } = await import('@/lib/firebase');
-            const db = getDb();
-            const collections = await db.listCollections();
+            const db = getConnectorFirestore(storage);
+            const collections = db ? await db.listCollections() : [];
 
             for (const col of collections.slice(0, 10)) {
                 const snapshot = await col.limit(20).get();
@@ -3767,8 +3711,7 @@ export async function discoverNoSqlSchema(
                 }
             }
         } else if (storage.type === 'mongodb-atlas' && connectionString) {
-            const { MongoClient } = await import('mongodb');
-            const client = new MongoClient(connectionString);
+            const client = await createMongoClient(connectionString);
             try {
                 await client.connect();
                 const db = client.db();
@@ -3886,8 +3829,7 @@ export async function runPerformanceBenchmark(
             const payload = "benchmark_data_" + "x".repeat(100); // ~100 bytes
 
             if (isPostgres) {
-                const { Client } = await import('pg');
-                const client = new Client({
+                const client = await createPgClient({
                     connectionString,
                     ssl: storage.ssl ? { rejectUnauthorized: false } : false,
                     connectionTimeoutMillis: 5000
@@ -3934,8 +3876,7 @@ export async function runPerformanceBenchmark(
                     await client.end().catch(() => {});
                 }
             } else {
-                const mysql = await import('mysql2/promise');
-                const connection = await mysql.createConnection(connectionString);
+                const connection = await createMysqlConnection(connectionString);
                 try {
                     // Setup
                     await connection.execute("CREATE TEMPORARY TABLE IF NOT EXISTS _deployify_benchmark (id INT AUTO_INCREMENT PRIMARY KEY, data TEXT, val INT)");
@@ -3977,8 +3918,8 @@ export async function runPerformanceBenchmark(
                 }
             }
         } else if (storage.type === 'firestore') {
-            const { getDb } = await import('@/lib/firebase');
-            const db = getDb();
+            const db = getConnectorFirestore(storage);
+            if (!db) throw new Error('This connector has no provisioned Firestore database');
             const iterations = 50; // Fewer for serverless/rate-limited environments
             const col = db.collection('_deployify_benchmark');
 

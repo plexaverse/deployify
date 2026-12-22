@@ -5,14 +5,22 @@ import { checkProjectAccess } from '@/middleware/rbac';
 import { getSecretValue } from '@/lib/gcp/secrets';
 import { getGcpAccessToken } from '@/lib/gcp/auth';
 import { assertTrustedIamTarget, parseIamConnectionString } from '@/lib/gcp/iam-connection';
-import { getDb, getNamedDb, Collections } from '@/lib/firebase';
+import { getDb, Collections } from '@/lib/firebase';
 import { config } from '@/lib/config';
 import { selectReplica, type ReplicaMetadata } from '@/lib/db';
 import type { StorageConfig } from '@/types';
-import { Client as PgClient } from 'pg';
-import mysql from 'mysql2/promise';
-import { MongoClient } from 'mongodb';
-import Redis from 'ioredis';
+import type { ClientConfig } from 'pg';
+import type { ConnectionOptions } from 'mysql2/promise';
+import { BSON } from 'mongodb';
+import { createMongoClient, createMysqlConnection, createPgClient, createRedisClient } from '@/lib/db-drivers';
+import { getConnectorFirestore } from '@/lib/gcp/connector-firestore';
+import { applyAccessRules, rulesForRole } from '@/lib/data-lab/access-rules';
+import { isApprovedQuery } from '@/lib/data-lab/approved-query';
+import { checkBigQueryQuery, queryOptions } from '@/lib/data-lab/bigquery-guard';
+import { clampLimit, collectRows, MAX_ROWS, watchTraffic } from '@/lib/data-lab/limits';
+import { runMysqlReadOnly, runPostgresReadOnly } from '@/lib/data-lab/read-only-sql';
+import { parseRedisCommand, refuseRedisCommand } from '@/lib/data-lab/redis-command';
+import { parseReadOnlySql, SqlRefusedError, type SqlDialect } from '@/lib/data-lab/sql-text';
 import { maskData } from '@/lib/utils/masking';
 import {
     escapeRegExp,
@@ -20,24 +28,14 @@ import {
     resolveWidgetStorageId,
     exceedsQueryLengthLimit,
     getMaxQueryChars,
-    splitSqlStatements,
     projectedLengthAfterReplace,
     SUBSTITUTION_BUDGET_FACTOR
 } from '@/lib/utils/query-variables';
 
-const MAX_ROWS = 500;
-
-/**
- * Hoisted out of the per-statement loop: these were rebuilt with `new RegExp`
- * for every keyword of every statement, so a query of N semicolons cost 20*N
- * regex compilations. None carry the `g` flag, so `.test()` is stateless and
- * sharing them is behaviour-identical.
- */
-const FORBIDDEN_KEYWORD_PATTERNS: readonly RegExp[] = [
-    'INSERT', 'UPDATE', 'DELETE', 'DROP', 'ALTER', 'CREATE', 'REPLACE', 'TRUNCATE',
-    'GRANT', 'REVOKE', 'SET', 'EXECUTE', 'PREPARE', 'CALL', 'MERGE', 'RENAME', 'COMMENT',
-    'VACUUM', 'COPY', 'LOAD', 'INTO OUTFILE', 'INTO DUMPFILE', 'LOCK', 'UNLOCK'
-].map(kw => new RegExp(`\\b${kw}\\b`, 'i'));
+/** The socket of a driver, which the type definitions leave out. */
+interface PgInternals {
+    connection?: { stream?: { bytesRead?: number } };
+}
 
 /**
  * Production-ready read-only query browser proxy
@@ -145,7 +143,20 @@ export async function POST(
         const isSqlLike = storageConfig.type.includes('sql') ||
                           ['planetscale', 'alloydb', 'neon', 'cloud-spanner', 'bigquery'].includes(storageConfig.type);
         const isPostgres = ['cloud-sql-postgres', 'supabase', 'alloydb', 'neon'].includes(storageConfig.type);
+        const sqlDialect: SqlDialect = isPostgres ? 'postgres'
+            : storageConfig.type === 'bigquery' ? 'bigquery'
+                : storageConfig.type === 'cloud-spanner' ? 'spanner' : 'mysql';
         let sqlParams: unknown[] = [];
+
+        // Access rules for this caller. Public widgets are treated as viewers.
+        const accessRules = rulesForRole(storageConfig, access?.role || 'viewer');
+        if (!widgetId && isSqlLike && accessRules.length > 0 && access?.allowed && query !== 'DISCOVER_SCHEMA'
+            && !(await isApprovedQuery(access.project, storageConfig, String(query)))) {
+            return NextResponse.json({
+                success: false,
+                error: 'Forbidden: Access rules on this connector limit you to saved queries and dashboard widgets written by someone the rules do not apply to.'
+            }, { status: 403 });
+        }
 
         // Apply variable substitution
         if (Object.keys(variables).length > 0 && query !== 'DISCOVER_SCHEMA') {
@@ -206,35 +217,11 @@ export async function POST(
 
         // Strict Read-Only Enforcement for SQL
         if (isSqlLike) {
-            // Remove comments and whitespace to get the true command
-            const cleanQuery = query.replace(/\/\*[\s\S]*?\*\/|--.*$/gm, '').replace(/#.*$/gm, '').trim();
-
-            const allowedPrefixes = ['SELECT', 'SHOW', 'DESCRIBE', 'EXPLAIN', 'DISCOVER_SCHEMA', 'WITH'];
-
-            // Handle multi-statement queries by splitting by semicolon
-            // We only split if semicolon is NOT inside a string literal.
-            // splitSqlStatements is a linear, exhaustively-verified drop-in for the
-            // previous O(n^2) lookahead regex — same output, ~3000x faster.
-            const statements = splitSqlStatements(cleanQuery).map((s: string) => s.trim()).filter((s: string) => s.length > 0);
-
-            for (const statement of statements) {
-                const normalizedStatement = statement.toUpperCase();
-                const statementWithoutLiterals = normalizedStatement.replace(/'[^']*'/g, "''").replace(/"[^"]*"/g, '""');
-
-                const hasForbidden = FORBIDDEN_KEYWORD_PATTERNS.some(regex => regex.test(statementWithoutLiterals));
-
-                const hasAllowedPrefix = allowedPrefixes.some(prefix => normalizedStatement.startsWith(prefix));
-
-                // Extra safety for EXPLAIN/WITH which can wrap data-modifying statements
-                if (normalizedStatement.startsWith('EXPLAIN') || normalizedStatement.startsWith('WITH')) {
-                    if (hasForbidden) {
-                        return NextResponse.json({ success: false, error: 'Forbidden: This query contains data-modifying statements' }, { status: 403 });
-                    }
-                }
-
-                if (hasForbidden || !hasAllowedPrefix) {
-                    return NextResponse.json({ success: false, error: 'Forbidden: Only read-only queries are allowed in Data Lab' }, { status: 403 });
-                }
+            try {
+                parseReadOnlySql(query, sqlDialect);
+            } catch (e) {
+                if (!(e instanceof SqlRefusedError)) throw e;
+                return NextResponse.json({ success: false, error: e.message }, { status: 403 });
             }
         }
 
@@ -260,9 +247,15 @@ export async function POST(
         // 2. Execute Query (Mocked or Real)
         const startTime = Date.now();
         try {
-            const timeoutPromise = new Promise((_, reject) =>
-                setTimeout(() => reject(new Error('Query execution timeout after 25s')), 25000)
-            );
+            // Open connections, so that a query that takes too long is stopped and not just abandoned.
+            const openConnections: (() => void)[] = [];
+            let timer: NodeJS.Timeout | undefined;
+            const timeoutPromise = new Promise((_, reject) => {
+                timer = setTimeout(() => {
+                    reject(new Error('Query execution timeout after 25s'));
+                    openConnections.forEach((close) => close());
+                }, 25000);
+            });
 
             const resultPromise = (async () => {
                 if (process.env.MOCK_DB === 'true') {
@@ -421,14 +414,22 @@ export async function POST(
                     });
                     const datasetId = requireManagedResourceName(storageConfig);
 
-                    if (dryRun) {
-                        const { estimateBigQueryCost } = await import('@/lib/gcp/monitoring');
-                        const estimate = await estimateBigQueryCost(query, (storageConfig.metadata?.location as string) || 'US');
-                        return NextResponse.json({
-                            success: true,
-                            estimate,
-                            executionTimeMs: Date.now() - startTime
-                        });
+                    const scope = {
+                        projectId: config.gcp.projectId || process.env.GCP_PROJECT_ID || '',
+                        datasetId,
+                        location: (storageConfig.metadata?.location as string) || 'US',
+                    };
+
+                    if (query !== 'DISCOVER_SCHEMA') {
+                        // Always first: the platform's account can see more than this dataset.
+                        const estimate = await checkBigQueryQuery(bq, query, scope);
+                        if (dryRun) {
+                            return NextResponse.json({
+                                success: true,
+                                estimate,
+                                executionTimeMs: Date.now() - startTime
+                            });
+                        }
                     }
 
                     if (query === 'DISCOVER_SCHEMA') {
@@ -453,12 +454,12 @@ export async function POST(
                         });
                     }
 
-                    const [job] = await bq.createQueryJob({ query, location: (storageConfig.metadata?.location as string) || 'US' });
-                    const [rows] = await job.getQueryResults();
+                    const [job] = await bq.createQueryJob(queryOptions(query, scope));
+                    const [rows] = await job.getQueryResults({ maxResults: MAX_ROWS, autoPaginate: false });
 
                     return NextResponse.json({
                         success: true,
-                        results: rows.slice(0, MAX_ROWS),
+                        results: rows,
                         rowCount: rows.length,
                         executionTimeMs: Date.now() - startTime
                     });
@@ -508,12 +509,15 @@ export async function POST(
                         });
                     }
 
-                    const [rows] = await database.run(query);
+                    const rows = await collectRows(
+                        database.runStream({ sql: query }) as AsyncIterable<{ toJSON(): Record<string, unknown> }>,
+                        (row) => JSON.stringify(row.toJSON()).length
+                    );
                     const results = rows.map(r => r.toJSON());
 
                     return NextResponse.json({
                         success: true,
-                        results: results.slice(0, MAX_ROWS),
+                        results,
                         rowCount: results.length,
                         executionTimeMs: Date.now() - startTime
                     });
@@ -549,8 +553,7 @@ export async function POST(
                                     user: url.username || 'deployify-sa',
                                     password: accessToken,
                                     database: url.pathname.split('/')[1] || 'mysql',
-                                    ssl: socketPath ? false : (storageConfig.ssl ? { rejectUnauthorized: true } : { rejectUnauthorized: false }),
-                                    multipleStatements: true
+                                    ssl: socketPath ? false : (storageConfig.ssl ? { rejectUnauthorized: true } : { rejectUnauthorized: false })
                                 };
                             }
                         } catch (e) {
@@ -561,7 +564,8 @@ export async function POST(
 
                     if (query === 'DISCOVER_SCHEMA') {
                         if (isPostgres) {
-                            const client = new PgClient(sqlConfig);
+                            const client = await createPgClient(sqlConfig as string | ClientConfig);
+                            openConnections.push(() => void client.end().catch(() => { }));
                             try {
                                 await client.connect();
                                 // Fetch tables
@@ -636,7 +640,7 @@ export async function POST(
 
                                     // Fetch samples for distribution calculation
                                     try {
-                                        const sampleRes = await client.query(`SELECT * FROM "${table}" LIMIT 10`);
+                                        const sampleRes = await client.query(`SELECT * FROM "${String(table).replace(/"/g, '""')}" LIMIT 10`);
                                         samples.push(...sampleRes.rows.map(r => ({ ...r, _table: table })));
                                     } catch (e) {
                                         console.warn(`Failed to sample table ${table}:`, e);
@@ -653,8 +657,8 @@ export async function POST(
                                 await client.end().catch(() => { });
                             }
                         } else {
-                            // @ts-expect-error - Overloaded mysql connection config
-                            const connection = await mysql.createConnection(sqlConfig);
+                            const connection = await createMysqlConnection(sqlConfig as string | ConnectionOptions);
+                            openConnections.push(() => connection.destroy());
                             try {
                                 // Fetch tables
                                 const [tableRows] = await connection.execute('SHOW TABLES');
@@ -694,7 +698,7 @@ export async function POST(
                                         [table]
                                     );
                                     // Fetch indices for MySQL
-                                    const [indexRows] = await connection.execute(`SHOW INDEX FROM \`${table}\``);
+                                    const [indexRows] = await connection.execute(`SHOW INDEX FROM \`${String(table).replace(/`/g, '``')}\``);
                                     const tableIndices = indexRows as Record<string, unknown>[];
 
                                     columns[table] = (colsRows as Record<string, unknown>[]).map(r_raw => {
@@ -716,7 +720,7 @@ export async function POST(
 
                                     // Fetch samples for distribution calculation
                                     try {
-                                        const [sampleRows] = await connection.execute(`SELECT * FROM \`${table}\` LIMIT 10`);
+                                        const [sampleRows] = await connection.execute(`SELECT * FROM \`${String(table).replace(/`/g, '``')}\` LIMIT 10`);
                                         samples.push(...(sampleRows as Record<string, unknown>[]).map(r => ({ ...r, _table: table })));
                                     } catch (e) {
                                         console.warn(`Failed to sample table ${table}:`, e);
@@ -745,17 +749,17 @@ export async function POST(
                             (sqlConfig as Record<string, unknown>).ssl = { rejectUnauthorized: true };
                         }
 
-                        const client = new PgClient(sqlConfig);
+                        const client = await createPgClient(sqlConfig as string | ClientConfig);
+                        const close = () => void client.end().catch(() => { });
+                        openConnections.push(close);
+                        const stopWatching = watchTraffic(() => (client as unknown as PgInternals).connection?.stream?.bytesRead || 0, close);
                         try {
                             await client.connect();
-                            const res = await client.query(query, sqlParams);
+                            const sets = await runPostgresReadOnly(client, query, sqlParams);
 
                             // Handle multiple result sets
-                            if (Array.isArray(res)) {
-                                const resultSets = res.map(r => ({
-                                    results: Array.isArray(r.rows) ? r.rows.slice(0, MAX_ROWS) : [],
-                                    rowCount: Array.isArray(r.rows) ? r.rows.length : 0
-                                }));
+                            if (sets.length > 1) {
+                                const resultSets = sets.map(results => ({ results, rowCount: results.length }));
                                 return NextResponse.json({
                                     success: true,
                                     resultSets,
@@ -763,8 +767,7 @@ export async function POST(
                                 });
                             }
 
-                            const rawRows = Array.isArray(res.rows) ? res.rows.slice(0, MAX_ROWS) : [];
-                            const rows = rawRows as unknown as Record<string, unknown>[];
+                            const rows = sets[0] || [];
                             const optimizationSuggestions: { message: string, severity: 'high' | 'medium' | 'low', score: number, action?: { type: string, table: string, column?: string } }[] = [];
                             let driftResult = undefined;
 
@@ -829,29 +832,29 @@ export async function POST(
                                 executionTimeMs: Date.now() - startTime
                             });
                         } finally {
+                            stopWatching();
                             await client.end().catch(() => { });
                         }
                     } else {
-                        // For MySQL, we need to use query instead of execute for multiple statements
                         const mysqlOptions: Record<string, unknown> = {
-                            ...(typeof sqlConfig === 'string' ? { uri: sqlConfig } : sqlConfig),
-                            multipleStatements: true
+                            ...(typeof sqlConfig === 'string' ? { uri: sqlConfig } : sqlConfig)
                         };
 
                         if (storageConfig.ssl) {
                             mysqlOptions.ssl = { rejectUnauthorized: true };
                         }
 
-                        const connection = await mysql.createConnection(mysqlOptions);
+                        const connection = await createMysqlConnection(mysqlOptions as ConnectionOptions);
+                        openConnections.push(() => connection.destroy());
+                        const stopWatching = watchTraffic(
+                            () => (connection as unknown as { connection: PgInternals['connection'] }).connection?.stream?.bytesRead || 0,
+                            () => connection.destroy()
+                        );
                         try {
-                            const [rows] = await connection.query(query, sqlParams);
+                            const sets = await runMysqlReadOnly(connection, query, sqlParams);
 
-                            // MySQL multi-result sets are returned as an array of arrays
-                            if (Array.isArray(rows) && rows.length > 0 && Array.isArray(rows[0])) {
-                                const resultSets = (rows as unknown[][]).filter(r => Array.isArray(r)).map(r => ({
-                                    results: r.slice(0, MAX_ROWS),
-                                    rowCount: r.length
-                                }));
+                            if (sets.length > 1) {
+                                const resultSets = sets.map(results => ({ results, rowCount: results.length }));
                                 return NextResponse.json({
                                     success: true,
                                     resultSets,
@@ -859,8 +862,7 @@ export async function POST(
                                 });
                             }
 
-                            const rawFinalRows = Array.isArray(rows) ? rows.slice(0, MAX_ROWS) : [];
-                            const finalRows = rawFinalRows as unknown as Record<string, unknown>[];
+                            const finalRows = sets[0] || [];
                             const optimizationSuggestions: { message: string, severity: 'high' | 'medium' | 'low', score: number, action?: { type: string, table: string, column?: string } }[] = [];
                             let driftResult = undefined;
 
@@ -911,15 +913,16 @@ export async function POST(
                                 executionTimeMs: Date.now() - startTime
                             });
                         } finally {
+                            stopWatching();
                             await connection.end().catch(() => { });
                         }
                     }
                 } else if (storageConfig.type === 'mongodb-atlas') {
-                    const client = new MongoClient(connectionString, { serverSelectionTimeoutMS: 10000 });
+                    const client = await createMongoClient(connectionString, { serverSelectionTimeoutMS: 10000 });
+                    openConnections.push(() => void client.close().catch(() => { }));
                     try {
                         await client.connect();
-                        const dbName = new URL(connectionString).pathname.split('/')[1] || 'test';
-                        const db = client.db(dbName);
+                        const db = client.db(); // the one named in the connection string, else "test"
 
                         if (query === 'DISCOVER_SCHEMA') {
                             const collections = await db.listCollections().toArray();
@@ -966,7 +969,10 @@ export async function POST(
                             return NextResponse.json({ success: false, error: 'Collection name is required for MongoDB query' }, { status: 400 });
                         }
 
-                        const results = await db.collection(collection).find(filter).limit(Math.min(limit, MAX_ROWS)).toArray();
+                        const results = await collectRows(
+                            db.collection(collection).find(filter, { maxTimeMS: 20000 }).limit(clampLimit(limit)),
+                            (doc) => BSON.calculateObjectSize(doc)
+                        );
                         return NextResponse.json({
                             success: true,
                             results,
@@ -982,7 +988,12 @@ export async function POST(
                         await client.close().catch(() => { });
                     }
                 } else if (storageConfig.type === 'memorystore-redis') {
-                    const redis = new Redis(connectionString, { commandTimeout: 10000, connectTimeout: 10000 });
+                    const redis = await createRedisClient(connectionString, { commandTimeout: 10000, connectTimeout: 10000 });
+                    openConnections.push(() => redis.disconnect());
+                    const stopWatching = watchTraffic(
+                        () => (redis as unknown as PgInternals['connection'])?.stream?.bytesRead || 0,
+                        () => redis.disconnect()
+                    );
                     try {
                         if (query === 'DISCOVER_SCHEMA') {
                             const info = await redis.info();
@@ -1005,20 +1016,12 @@ export async function POST(
                         // Redis query can be a command or a JSON for complex scans
                         let results: unknown;
                         try {
-                            if (query.trim().startsWith('{')) {
-                                const { command, args = [] } = JSON.parse(query);
-                                // @ts-expect-error - Dynamic redis command
-                                results = await redis[command](...args);
-                            } else {
-                                const [cmd, ...args] = query.split(' ');
-                                // @ts-expect-error - Dynamic redis command
-                                if (typeof redis[cmd.toLowerCase()] === 'function') {
-                                    // @ts-expect-error - Dynamic redis command
-                                    results = await redis[cmd.toLowerCase()](...args);
-                                } else {
-                                    return NextResponse.json({ success: false, error: `Unsupported Redis command: ${cmd}` }, { status: 400 });
-                                }
+                            const { command, args } = parseRedisCommand(query);
+                            const refusal = refuseRedisCommand(redis, command, !!widgetId || access?.role === 'viewer');
+                            if (refusal) {
+                                return NextResponse.json({ success: false, error: refusal.error }, { status: refusal.status });
                             }
+                            results = await redis.call(command, ...args);
                         } catch (e) {
                             return NextResponse.json({ success: false, error: `Redis Parsing Error: ${e instanceof Error ? e.message : 'Invalid command format'}` }, { status: 400 });
                         }
@@ -1036,26 +1039,12 @@ export async function POST(
                             error: `Redis Execution Error: ${e instanceof Error ? e.message : 'Unknown error'}`
                         }, { status: 500 });
                     } finally {
+                        stopWatching();
                         redis.disconnect();
                     }
                 } else if (storageConfig.type === 'firestore') {
-                    // SECURITY: a `firestore` connector is a NAMED database provisioned inside the
-                    // platform GCP project (see createDatabase in @/lib/gcp/firestore-admin, which
-                    // returns `firestore://<databaseId>`). getDb() would return the DEFAULT database
-                    // — Deployify's own control plane — so resolve the tenant's database explicitly
-                    // and refuse if we cannot. Never fall back to getDb() here.
-                    // The databaseId must come from SERVER-provisioned metadata only.
-                    // `connectionString` is attacker-controlled: POST /storage accepts a raw
-                    // connectionString with `provision:false`, so honouring `firestore://<id>`
-                    // from it would let a tenant point this at ANOTHER tenant's database.
-                    const firestoreDatabaseId = storageConfig.metadata?.provisioned === true
-                        ? (storageConfig.metadata?.resourceName as string | undefined)?.trim() || ''
-                        : '';
-
-                    let db: ReturnType<typeof getNamedDb>;
-                    try {
-                        db = getNamedDb(firestoreDatabaseId);
-                    } catch {
+                    const db = getConnectorFirestore(storageConfig);
+                    if (!db) {
                         console.error(
                             `[DataLab] Firestore connector ${storageConfig.id} on project ${id} has no named databaseId; refusing to query the platform database.`
                         );
@@ -1119,8 +1108,11 @@ export async function POST(
                             });
                         }
 
-                        const snapshot = await queryObj.limit(Math.min(limit, MAX_ROWS)).get();
-                        const results = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                        const docs = await collectRows(
+                            queryObj.limit(clampLimit(limit)).stream() as unknown as AsyncIterable<FirebaseFirestore.QueryDocumentSnapshot>,
+                            (doc) => JSON.stringify(doc.data()).length
+                        );
+                        const results = docs.map(doc => ({ id: doc.id, ...doc.data() }));
 
                         return NextResponse.json({
                             success: true,
@@ -1140,7 +1132,7 @@ export async function POST(
             })();
 
             // Race query against timeout
-            const response = await Promise.race([resultPromise, timeoutPromise]) as NextResponse;
+            const response = await Promise.race([resultPromise, timeoutPromise]).finally(() => clearTimeout(timer)) as NextResponse;
             const executionTimeMs = Date.now() - startTime;
 
             // Log performance metrics for observability
@@ -1151,52 +1143,9 @@ export async function POST(
             const responseClone = response.clone();
             const responseDataRaw = await responseClone.json();
 
-            // Apply RBAC Policies (Phase 160)
-            let responseData = responseDataRaw;
-            const userRole = access?.role || 'viewer';
-
-            if (storageConfig.rbacSettings?.enabled && storageConfig.rbacSettings.rules.length > 0) {
-                const rules = storageConfig.rbacSettings.rules.filter(r => r.enabled && r.roles.includes(userRole));
-
-                if (rules.length > 0 && responseData.results && Array.isArray(responseData.results)) {
-                    responseData.results = responseData.results.map((row: Record<string, unknown>) => {
-                        const maskedRow = { ...row };
-
-                        // Apply ROW_FILTER (Client-side for proxy stability)
-                        const rowFilters = rules.filter(r => r.type === 'ROW_FILTER');
-                        for (const filter of rowFilters) {
-                            // Simple equality filter for now: "field = value"
-                            if (filter.filterCondition?.includes('=')) {
-                                const [f, v] = filter.filterCondition.split('=').map(s => s.trim());
-                                const value = v.startsWith("'") ? v.slice(1, -1) : v;
-                                if (String(row[f]) !== value) return null;
-                            }
-                        }
-
-                        // Apply COLUMN_MASK
-                        const columnMasks = rules.filter(r => r.type === 'COLUMN_MASK');
-                        for (const mask of columnMasks) {
-                            if (mask.field && maskedRow[mask.field] !== undefined) {
-                                if (mask.maskingType === 'FULL') {
-                                    maskedRow[mask.field] = '********';
-                                } else if (mask.maskingType === 'HASH') {
-                                    maskedRow[mask.field] = Buffer.from(String(maskedRow[mask.field])).toString('base64').substring(0, 12) + '...';
-                                } else {
-                                    maskedRow[mask.field] = maskData(maskedRow[mask.field]);
-                                }
-                            }
-                        }
-
-                        return maskedRow;
-                    }).filter(Boolean);
-
-                    responseData.rowCount = responseData.results.length;
-                }
-            }
-
-            // Only mask if the user is not an owner or if explicitly required for compliance (Default Fallback)
-            const shouldMaskDefault = widgetId || access?.role === 'viewer';
-            if (shouldMaskDefault && !storageConfig.rbacSettings?.enabled) {
+            // Access rules first, then the general masking, which viewers and public widgets always get.
+            let responseData = applyAccessRules(responseDataRaw, accessRules, `${config.security.encryptionKey}:${storageConfig.id}`);
+            if (widgetId || access?.role === 'viewer') {
                 responseData = maskData(responseData);
             }
 
@@ -1250,6 +1199,9 @@ export async function POST(
 
             return NextResponse.json(responseData, { status: response.status });
         } catch (error) {
+            if (error instanceof SqlRefusedError) {
+                return NextResponse.json({ success: false, error: error.message }, { status: 403 });
+            }
             const executionTimeMs = Date.now() - startTime;
             if (process.env.MOCK_DB !== 'true') {
                 const db = getDb();

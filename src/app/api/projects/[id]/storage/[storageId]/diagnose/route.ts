@@ -25,6 +25,11 @@ export async function POST(
             return NextResponse.json({ error: access.error }, { status: access.status });
         }
 
+        // Connects to the database and stores the outcome, so it is not a read.
+        if (access.role === 'viewer') {
+            return NextResponse.json({ error: 'Forbidden: Viewers cannot test connections' }, { status: 403 });
+        }
+
         const { project } = access;
         const storageConfigs = project.storageConfigs || [];
         const index = storageConfigs.findIndex((s: StorageConfig) => s.id === storageId);

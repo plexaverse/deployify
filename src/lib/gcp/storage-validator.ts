@@ -4,9 +4,9 @@ import { getRegionalEgressIps } from './networks';
 import { isDegraded as detectDegradation } from './health-utils';
 import { getGcpAccessToken, getGcpProjectNumber } from './auth';
 import type { StorageType } from '@/types';
-import net from 'net';
 import { URL } from 'url';
 import { gcpPath } from '@/lib/gcp/path';
+import { openGuardedSocket } from '@/lib/db-drivers';
 
 /**
  * Result of a connection validation check
@@ -828,13 +828,12 @@ export async function getHealthHistory(
  */
 async function checkTcpReachability(host: string, port: number, timeout = 3000): Promise<boolean> {
     return new Promise((resolve) => {
-        const socket = new net.Socket();
         const timer = setTimeout(() => {
             socket.destroy();
             resolve(false);
         }, timeout);
 
-        socket.connect(port, host, () => {
+        const socket = openGuardedSocket(port, host, () => {
             clearTimeout(timer);
             socket.destroy();
             resolve(true);
