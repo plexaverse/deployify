@@ -26,6 +26,7 @@ import { checkServiceClaim, SERVICE_CLAIM_ERROR } from '@/lib/gcp/service-claim'
 import type { GitHubPushEvent, GitHubPullRequestEvent } from '@/types';
 import { decrypt } from '@/lib/crypto';
 import { isEphemeralPrDatabase, redisIndex } from '@/lib/branch-cleanup';
+import { mayBuildPullRequest } from '@/lib/pull-request-trust';
 import { pollBuildStatus } from '@/lib/deployment';
 import { logAuditEvent } from '@/lib/audit';
 import { checkGitDeployCap } from '@/lib/billing/deploy-gate';
@@ -609,6 +610,11 @@ async function handlePullRequestEvent(payload: GitHubPullRequestEvent): Promise<
     if (action === 'opened' || action === 'synchronize' || action === 'reopened') {
         // Check if automatic PR deployments are enabled
         if (project.autoDeployPrs === false) {
+            return;
+        }
+
+        if (!mayBuildPullRequest(payload)) {
+            console.log(`[Webhook] Not building PR #${pull_request.number} of ${repository.full_name}: it comes from a fork of someone without access to the repository.`);
             return;
         }
 

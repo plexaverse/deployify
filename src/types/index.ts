@@ -342,7 +342,9 @@ export interface GitHubPullRequestEvent {
         head: {
             ref: string;
             sha: string;
+            repo?: { full_name: string } | null;
         };
+        author_association?: string;
         base: {
             ref: string;
         };

@@ -44,18 +44,14 @@ export type RepoBindingMode = 'off' | 'warn' | 'enforce';
 
 /**
  * How an inbound webhook picks a project when several share one repoFullName.
- *   'legacy'         - DEFAULT. docs[0], byte-identical to today's limit(1).
- *   'verified-first' - Only overrides docs[0] when there is POSITIVE evidence: the
- *                      candidates span more than one tenant AND at least one of them is
- *                      admin-verified. With no evidence it still returns docs[0].
+ *   'verified-first' - DEFAULT. Matters only when the candidates belong to more than one
+ *                      tenant. The oldest admin-verified project wins; without one, the
+ *                      oldest project. So connecting somebody else's repo never takes over
+ *                      its deliveries.
+ *   'legacy'         - docs[0], the lowest document id.
  *
- * Both modes log every cross-tenant collision they see, so operators can review the real
- * population in Cloud Logging BEFORE flipping to 'verified-first'. The default stays
- * 'legacy' because flipping the winner is visible to a live tenant: a genuinely separate
- * tenant that re-connected a repo later and IS its admin would take the deliveries away
- * from a legacy project that currently holds them. That is the correct answer, but it
- * must be a decision someone makes, not one a deploy makes silently weeks later once new
- * projects have populated `repoVerification`.
+ * Both modes log every cross-tenant collision. There were none in the 30 days before the
+ * default changed, so no live project moved.
  */
 export type RepoResolutionMode = 'legacy' | 'verified-first';
 
@@ -69,8 +65,8 @@ export interface RepoVerification {
     verifiedAt: Date;
 }
 
-/** How many same-repo project docs to inspect before picking an owner. Mirrors SLUG_COLLISION_SCAN_LIMIT. */
-export const REPO_COLLISION_SCAN_LIMIT = 10;
+/** How many same-repo project docs to inspect. Verified ones are looked up apart from this. */
+export const REPO_COLLISION_SCAN_LIMIT = 100;
 
 export function getRepoBindingMode(): RepoBindingMode {
     // The mock Firestore ignores .where() and reports every document as existing, so no
@@ -86,7 +82,7 @@ export function getRepoResolutionMode(): RepoResolutionMode {
     if (process.env.MOCK_DB === 'true') return 'legacy';
 
     const raw = (process.env.PROJECT_REPO_RESOLUTION_MODE || '').trim().toLowerCase();
-    return raw === 'verified-first' ? 'verified-first' : 'legacy';
+    return raw === 'legacy' ? 'legacy' : 'verified-first';
 }
 
 /**
@@ -135,15 +131,9 @@ interface RepoDoc {
 /**
  * Pick which project owns an inbound webhook delivery when several share one repoFullName.
  *
- * Returns docs[0] - today's exact answer - unless ALL of the following hold:
- *   - mode is 'verified-first'
- *   - the candidates belong to more than one tenant (a single tenant with several
- *     projects on one repo is a legitimate monorepo setup and is never re-pointed)
- *   - at least one candidate is admin-verified, and docs[0] is not
- * In that case the oldest admin-verified project wins.
- *
- * On existing production data no document carries `repoVerification`, so even in
- * 'verified-first' this is a provable no-op until new projects start recording it.
+ * A single tenant with several projects on one repo is a legitimate monorepo setup and always
+ * gets docs[0]. Otherwise the oldest verified project wins, or the oldest one when GitHub
+ * confirmed nobody. Pass the documents in id order.
  */
 export function pickRepoBindingOwner<T extends RepoDoc>(docs: T[], repoFullName: string): T {
     if (docs.length <= 1) return docs[0];
@@ -154,19 +144,14 @@ export function pickRepoBindingOwner<T extends RepoDoc>(docs: T[], repoFullName:
     const mode = getRepoResolutionMode();
     const verified = docs.filter(d => isAdminVerified(d.data()));
 
-    const oldestVerified = verified.length
-        ? [...verified].sort((a, b) => {
-            const ta = createdAtMillis(a.data()?.createdAt);
-            const tb = createdAtMillis(b.data()?.createdAt);
-            if (ta !== tb) return ta - tb;
-            return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-        })[0]
-        : null;
+    const oldest = [...(verified.length ? verified : docs)].sort((a, b) => {
+        const ta = createdAtMillis(a.data()?.createdAt);
+        const tb = createdAtMillis(b.data()?.createdAt);
+        if (ta !== tb) return ta - tb;
+        return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    })[0];
 
-    const winner =
-        mode === 'legacy' || !oldestVerified || isAdminVerified(docs[0].data())
-            ? docs[0]
-            : oldestVerified;
+    const winner = mode === 'legacy' ? docs[0] : oldest;
 
     console.error(
         `[RepoBinding] Cross-tenant repo collision for "${repoFullName}": ` +

@@ -1331,25 +1331,28 @@ export async function listProjectIdsBySlug(slug: string): Promise<string[]> {
  * `repoFullName` is NOT unique - nothing has ever enforced that - and the webhook HMAC
  * secret is global, so a squatter project bound to someone else's repo used to be able
  * to win the old `limit(1)`. We now scan a bounded window and let pickRepoBindingOwner()
- * break the tie; with no collision, or no admin-verification evidence, it returns
- * docs[0], which is exactly the document limit(1) returned before.
+ * break the tie. Projects whose owner GitHub confirmed as an admin are looked up as well, so
+ * filling the window with other projects does not hide them.
  *
- * Uses the same single-field `repoFullName` index as before - no composite index, so
- * this cannot fail with FAILED_PRECONDITION at deploy time.
+ * Equality filters only, which single-field indexes answer: no composite index to deploy.
  */
 export async function getProjectByRepoFullName(repoFullName: string): Promise<Project | null> {
-    const db = getDb();
-    const snapshot = await db
+    const sameRepo = getDb()
         .collection(Collections.PROJECTS)
-        .where('repoFullName', '==', repoFullName)
-        .limit(REPO_COLLISION_SCAN_LIMIT)
-        .get();
+        .where('repoFullName', '==', repoFullName);
+    const snapshot = await sameRepo.limit(REPO_COLLISION_SCAN_LIMIT).get();
 
     if (snapshot.empty) {
         return null;
     }
 
-    const doc = pickRepoBindingOwner(snapshot.docs, repoFullName);
+    const candidates = new Map(snapshot.docs.map(doc => [doc.id, doc]));
+    if (snapshot.docs.length >= REPO_COLLISION_SCAN_LIMIT) {
+        const verified = await sameRepo.where('repoVerification.level', '==', 'admin').limit(REPO_COLLISION_SCAN_LIMIT).get();
+        verified.docs.forEach(doc => candidates.set(doc.id, doc));
+    }
+
+    const doc = pickRepoBindingOwner([...candidates.values()], repoFullName);
     const data = doc.data();
     return {
         ...data,

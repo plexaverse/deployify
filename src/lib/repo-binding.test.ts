@@ -54,21 +54,20 @@ test('repo binding owner resolution', async (t) => {
         assert.strictEqual(pickRepoBindingOwner([VICTIM], 'victim-org/public-app').id, VICTIM.id);
     });
 
-    await t.test('legacy is the default and preserves today\'s winner exactly', () => {
-        assert.strictEqual(getRepoResolutionMode(), 'legacy');
+    await t.test('legacy still returns the lowest id', () => {
+        process.env.PROJECT_REPO_RESOLUTION_MODE = 'legacy';
         assert.strictEqual(pickRepoBindingOwner([SQUATTER, VICTIM], 'victim-org/public-app').id, SQUATTER.id);
     });
 
-    await t.test('verified-first gives deliveries back to the repo admin', () => {
-        process.env.PROJECT_REPO_RESOLUTION_MODE = 'verified-first';
+    await t.test('by default the deliveries go to the repo admin', () => {
+        assert.strictEqual(getRepoResolutionMode(), 'verified-first');
         assert.strictEqual(pickRepoBindingOwner([SQUATTER, VICTIM], 'victim-org/public-app').id, VICTIM.id);
     });
 
-    await t.test('legacy data with no verification anywhere keeps docs[0] - provable no-op pre-backfill', () => {
-        process.env.PROJECT_REPO_RESOLUTION_MODE = 'verified-first';
-        const a = doc('proj_aaa', { userId: 'attacker' });
-        const b = doc('proj_bbb', { userId: 'victim' });
-        assert.strictEqual(pickRepoBindingOwner([a, b], 'victim-org/public-app').id, a.id);
+    await t.test('when nobody is verified, a newer project cannot take the deliveries', () => {
+        const a = doc('proj_aaa', { userId: 'attacker', admin: false, createdAt: new Date('2026-09-01T00:00:00Z') });
+        const b = doc('proj_bbb', { userId: 'victim', createdAt: new Date('2025-01-01T00:00:00Z') });
+        assert.strictEqual(pickRepoBindingOwner([a, b], 'victim-org/public-app').id, b.id);
     });
 
     await t.test('one tenant with several projects on one repo (monorepo) is never re-pointed', () => {
@@ -86,11 +85,11 @@ test('repo binding owner resolution', async (t) => {
         assert.strictEqual(pickRepoBindingOwner([a, b], 'victim-org/public-app').id, a.id);
     });
 
-    await t.test('an already-verified incumbent is never displaced', () => {
+    await t.test('of two verified projects the older one wins', () => {
         process.env.PROJECT_REPO_RESOLUTION_MODE = 'verified-first';
         const incumbent = doc('proj_aaa', { userId: 'victim', admin: true, createdAt: new Date('2026-01-01T00:00:00Z') });
         const olderOther = doc('proj_zzz', { userId: 'other', admin: true, createdAt: new Date('2024-01-01T00:00:00Z') });
-        assert.strictEqual(pickRepoBindingOwner([incumbent, olderOther], 'victim-org/public-app').id, incumbent.id);
+        assert.strictEqual(pickRepoBindingOwner([incumbent, olderOther], 'victim-org/public-app').id, olderOther.id);
     });
 
     await t.test('MOCK_DB pins legacy even when the flag is flipped', () => {
