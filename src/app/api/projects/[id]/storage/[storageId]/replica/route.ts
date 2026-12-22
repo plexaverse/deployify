@@ -8,6 +8,7 @@ import { addReplicaToConfigs, mutateStorageConfigs, removeReplicaFromConfigs } f
 import { logAuditEvent } from '@/lib/audit';
 import { securityHeaders } from '@/lib/security';
 import type { StorageConfig } from '@/types';
+import { toPublicReplica } from '@/lib/public-project';
 
 /**
  * Trigger read replica creation for a Cloud SQL connector
@@ -138,7 +139,7 @@ export async function POST(
         return NextResponse.json({
             success: true,
             message: 'Read replica creation started',
-            replica
+            replica: toPublicReplica(replica)
         }, { headers: securityHeaders });
 
     } catch (error) {

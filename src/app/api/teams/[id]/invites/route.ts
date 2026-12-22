@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { listInvitesForTeam, getTeamMembership } from '@/lib/db';
 import { securityHeaders } from '@/lib/security';
+import { toPublicInvite } from '@/lib/public-project';
 
 interface RouteParams {
     params: Promise<{ id: string }>;
@@ -31,7 +32,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         const invites = await listInvitesForTeam(id);
 
         return NextResponse.json(
-            { invites },
+            { invites: invites.map(toPublicInvite) },
             { headers: securityHeaders }
         );
     } catch (error) {

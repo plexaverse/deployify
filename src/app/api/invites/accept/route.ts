@@ -3,7 +3,7 @@ import { getSession } from '@/lib/auth';
 import { getInviteByToken, acceptInvite, getTeamMembership } from '@/lib/db';
 import { logAuditEvent } from '@/lib/audit';
 import { securityHeaders } from '@/lib/security';
-import { getInviteAcceptGuardMode } from '@/lib/team-roles';
+import { getInviteAcceptGuardMode, getInviteEmailGuardMode } from '@/lib/team-roles';
 
 export async function POST(request: NextRequest) {
     try {
@@ -69,6 +69,18 @@ export async function POST(request: NextRequest) {
                         { status: 403, headers: securityHeaders }
                     );
                 }
+            }
+        }
+
+        const accountEmail = session.user.email?.trim().toLowerCase();
+        if (accountEmail !== invite.email?.trim().toLowerCase()) {
+            const mode = getInviteEmailGuardMode();
+            console.warn(`[InviteAccept] account email differs from the invited one invite=${invite.id} team=${invite.teamId} role=${invite.role} mode=${mode}`);
+            if (mode === 'enforce') {
+                return NextResponse.json(
+                    { error: 'This invite was sent to a different email address.' },
+                    { status: 403, headers: securityHeaders }
+                );
             }
         }
 

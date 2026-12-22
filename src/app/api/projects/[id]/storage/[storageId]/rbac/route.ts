@@ -3,6 +3,7 @@ import { getSession } from '@/lib/auth';
 import { checkProjectAccess } from '@/middleware/rbac';
 import { getDb, Collections } from '@/lib/firebase';
 import type { StorageConfig, StorageRbacSettings } from '@/types';
+import { toPublicStorageConfig } from '@/lib/public-project';
 
 /**
  * GET - Fetch RBAC settings for a storage connector
@@ -90,7 +91,7 @@ export async function PATCH(
 
         return NextResponse.json({
             success: true,
-            storageConfig: storageConfigs[index]
+            storageConfig: toPublicStorageConfig(storageConfigs[index])
         });
     } catch (error) {
         console.error('Failed to update storage RBAC:', error);

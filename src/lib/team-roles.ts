@@ -57,6 +57,17 @@ export function getInviteAcceptGuardMode(): RoleGuardMode {
 }
 
 /**
+ * Guard on accepting an invite with an account whose email differs from the invited one.
+ *
+ * Defaults to `warn`: many people sign in to GitHub with a different address than the one a
+ * colleague typed, and refusing them would break normal invites. The token itself is only
+ * ever sent to the invited address.
+ */
+export function getInviteEmailGuardMode(): RoleGuardMode {
+    return readMode(process.env.TEAM_INVITE_EMAIL_GUARD_MODE, 'warn');
+}
+
+/**
  * May a member holding `requesterRole` grant `invitedRole`?
  *
  * Mirrors the guard the sibling PATCH endpoint already enforces at

@@ -83,6 +83,13 @@ export function normalizeEnvDescription(raw: unknown): DescriptionResult {
     return { valid: true, value: trimmed };
 }
 
+/** The shape `encrypt()` produces: enc:<iv>:<tag>:<data>. */
+export function looksEncrypted(value: unknown): boolean {
+    return typeof value === 'string' && /^enc:[^:]*:[^:]*:[^:]*$/.test(value);
+}
+
+export const ENCRYPTED_VALUE_ERROR = 'This value looks like an already encrypted secret. Enter the original value.';
+
 export interface EnvValueCodec {
     encrypt: (plaintext: string) => string;
     decrypt: (ciphertext: string) => string;
@@ -115,8 +122,9 @@ export function resolveEnvValueUpdate(update: EnvValueUpdate, codec: EnvValueCod
     }
 
     if (!wasEncrypted && willEncrypt) {
-        // Turned secret on: encrypt what is there, unless it somehow already is.
-        return currentValue.startsWith('enc:') ? currentValue : codec.encrypt(currentValue);
+        // Turned secret on. What is there is plaintext by definition: treating it as ours
+        // because it starts with `enc:` would make the server decrypt a pasted value later.
+        return codec.encrypt(currentValue);
     }
 
     if (wasEncrypted && !willEncrypt) {

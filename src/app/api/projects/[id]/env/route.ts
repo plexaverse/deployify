@@ -6,12 +6,15 @@ import { checkProjectAccess } from '@/middleware/rbac';
 import { encrypt, decrypt } from '@/lib/crypto';
 import { validateConnectionString } from '@/lib/utils';
 import {
+    ENCRYPTED_VALUE_ERROR,
     isDuplicateEnvKey,
+    looksEncrypted,
     normalizeEnvDescription,
     resolveEnvValueUpdate,
     validateEnvKey,
 } from '@/lib/env-variables';
 import type { EnvVariable, EnvVariableTarget } from '@/types';
+import { toPublicEnvVariable } from '@/lib/public-project';
 
 // Generate unique ID for env variables
 function generateEnvId(): string {
@@ -42,10 +45,7 @@ export async function GET(
         const { project } = access;
 
         // Return env variables, masking secret values
-        const envVariables = (project.envVariables || []).map((env: EnvVariable) => ({
-            ...env,
-            value: env.isSecret ? '••••••••' : env.value,
-        }));
+        const envVariables = (project.envVariables || []).map(toPublicEnvVariable);
 
         return NextResponse.json({ success: true, envVariables });
     } catch (error) {
@@ -96,6 +96,12 @@ export async function POST(
 
         if (!value || typeof value !== 'string') {
             return NextResponse.json({ error: 'Value is required' }, { status: 400 });
+        }
+
+        // Ciphertext is only ever written by the server. Accepting it here would let someone
+        // paste a value copied from another project and have this one decrypt it.
+        if (looksEncrypted(value)) {
+            return NextResponse.json({ error: ENCRYPTED_VALUE_ERROR }, { status: 400 });
         }
 
         // Validate key format (uppercase letters, numbers, underscores)
@@ -161,10 +167,7 @@ export async function POST(
 
         return NextResponse.json({
             success: true,
-            envVariable: {
-                ...newEnvVar,
-                value: newEnvVar.isSecret ? '••••••••' : newEnvVar.value,
-            },
+            envVariable: toPublicEnvVariable(newEnvVar),
             message: warning ? `Added with warning: ${warning}` : 'Environment variable added successfully',
             warning
         });
@@ -226,10 +229,15 @@ export async function PUT(
         if (value !== undefined && typeof value !== 'string') {
             return NextResponse.json({ error: 'Value must be a string' }, { status: 400 });
         }
+        if (looksEncrypted(value)) {
+            return NextResponse.json({ error: ENCRYPTED_VALUE_ERROR }, { status: 400 });
+        }
 
         // Update the env variable
         const updatedEnv = { ...envVariables[envIndex] };
-        const wasEncrypted = Boolean(updatedEnv.isEncrypted);
+        // Older secrets may lack the flag. One that is not marked secret never holds ciphertext
+        // of ours, whatever its value looks like.
+        const wasEncrypted = Boolean(updatedEnv.isEncrypted || (updatedEnv.isSecret && looksEncrypted(updatedEnv.value)));
 
         if (key !== undefined) {
             // A rename goes through the same gate as a create. Without this, an
@@ -309,10 +317,7 @@ export async function PUT(
 
         return NextResponse.json({
             success: true,
-            envVariable: {
-                ...updatedEnv,
-                value: updatedEnv.isSecret ? '••••••••' : updatedEnv.value,
-            },
+            envVariable: toPublicEnvVariable(updatedEnv),
             message: warning ? `Updated with warning: ${warning}` : 'Environment variable updated successfully',
             warning
         });

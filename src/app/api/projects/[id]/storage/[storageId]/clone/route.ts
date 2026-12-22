@@ -4,6 +4,7 @@ import { getSession } from '@/lib/auth';
 import { checkProjectAccess } from '@/middleware/rbac';
 import { cloneStorageConfig } from '@/lib/db';
 import { logAuditEvent } from '@/lib/audit';
+import { toPublicStorageConfig } from '@/lib/public-project';
 
 /**
  * POST - Clone a storage configuration
@@ -134,7 +135,7 @@ export async function POST(
 
         return NextResponse.json({
             success: true,
-            storageConfig: clonedConfig
+            storageConfig: toPublicStorageConfig(clonedConfig)
         });
     } catch (error) {
         console.error('Failed to clone storage config:', error);

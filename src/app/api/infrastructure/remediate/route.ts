@@ -4,6 +4,7 @@ import { getSession } from '@/lib/auth';
 import { listProjectsByUser, listProjectsByTeam, getTeamMembership } from '@/lib/db';
 import { remediateRisk } from '@/lib/gcp/remediation-utils';
 import type { Project } from '@/types';
+import { checkProjectAccess } from '@/middleware/rbac';
 
 /**
  * POST - Bulk remediation for workspace-wide risks
@@ -82,6 +83,25 @@ export async function POST(request: NextRequest) {
                     error: 'Project not found or access denied'
                 });
                 continue;
+            }
+
+            // The team branch above already checked the caller's role for the whole batch. Without
+            // a teamId the projects can belong to several teams, so each one is checked here.
+            if (!teamId) {
+                const access = await checkProjectAccess(session.user.id, projectId);
+                const isAdmin = access.allowed && (access.role === 'owner' || access.role === 'admin');
+                if (!access.allowed || access.role === 'viewer' || (requiresPrivilegedRole(riskId) && !isAdmin)) {
+                    results.push({
+                        projectId,
+                        storageId,
+                        riskId,
+                        success: false,
+                        error: access.allowed
+                            ? 'Forbidden: your role in this team cannot remediate this risk'
+                            : 'Project not found or access denied'
+                    });
+                    continue;
+                }
             }
 
             // Remediate the risk

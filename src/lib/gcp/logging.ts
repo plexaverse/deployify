@@ -139,15 +139,12 @@ export async function listLogEntries(
   let filter = '';
 
   if (logType === 'build') {
-    if (buildId) {
-      filter = `resource.type="build" AND resource.labels.build_id="${buildId}"`;
-    } else {
-      // If no buildId provided, this is likely an error or we just return nothing/generic logs
-      // But let's fallback to filtering by generic build logs if needed, though hazardous.
-      // Better to return empty or error if strict.
-      // For now, let's filter by a likely label if possible, or just build type.
-      filter = `resource.type="build"`;
+    // Every project's builds share one log. Without a build id there is nothing to show;
+    // a wider filter would return other projects' output.
+    if (!buildId || !/^[A-Za-z0-9_-]+$/.test(buildId)) {
+      return { entries: [] };
     }
+    filter = `resource.type="build" AND resource.labels.build_id="${buildId}"`;
   } else if (logType === 'system') {
     // System logs: Cloud Run logs that are NOT stdout/stderr
     filter = `resource.type="cloud_run_revision" AND resource.labels.service_name="${serviceName}" AND NOT logName:"run.googleapis.com%2Fstdout" AND NOT logName:"run.googleapis.com%2Fstderr"`;
@@ -157,6 +154,10 @@ export async function listLogEntries(
   }
 
   if (options.revisionName && logType !== 'build') {
+    // Comes from the URL and is placed inside a quoted filter value.
+    if (!/^[A-Za-z0-9-]+$/.test(options.revisionName)) {
+      return { entries: [] };
+    }
     filter += ` AND resource.labels.revision_name="${options.revisionName}"`;
   }
 

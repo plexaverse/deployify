@@ -56,3 +56,26 @@ test('viewers can still list dashboards', () => {
     assert.ok(!get.includes("'viewer'"));
     assert.ok(post.includes("'viewer'"));
 });
+
+test('the infrastructure export does not read the secret for viewers', () => {
+    const file = path.join(process.cwd(), 'src/app/api/projects/[id]/storage/[storageId]/export/iac/route.ts');
+    const source = fs.readFileSync(file, 'utf8');
+    const guard = source.indexOf("role !== 'viewer' && format");
+    assert.ok(guard > 0 && guard < source.indexOf('await getSecretValue('));
+});
+
+// A project document holds the creator's GitHub token and encrypted values. New routes that
+// return one, or a connector, have to pass it through src/lib/public-project.ts.
+test('no project route returns a raw project or connector', () => {
+    const raw: string[] = [];
+    for (const file of routes(path.join(process.cwd(), 'src/app/api'))) {
+        const source = fs.readFileSync(file, 'utf8');
+        for (const [call] of source.matchAll(/NextResponse\.json\(\s*\{[^;]*?\}\s*[,)]/g)) {
+            if (/(^|[{,\s])(project|projects|storageConfig|storageConfigs|invite|invites|replica)\s*(,|\}|$)/m.test(call.replace(/storageConfigs \}\)$/, '}'))
+                || /\b(project|projects|storageConfig|invite|invites|replica): (?!toPublic|\w+\.map\(toPublic)\w/.test(call)) {
+                raw.push(`${path.relative(process.cwd(), file)}: ${call.replace(/\s+/g, ' ').slice(0, 120)}`);
+            }
+        }
+    }
+    assert.deepStrictEqual(raw, []);
+});

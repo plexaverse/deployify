@@ -33,6 +33,7 @@ export const SERVER_OWNED_METADATA_KEYS = [
     // metadata.resourceName, so it must be server-written like the rest.
     'maintenanceRecommendation',
     'replicas',
+    'discoveredReplicas',
 
     // Resource names. Sync copies targetInstanceName / promotedReplicaName into
     // resourceName, and supersededResourceName is itself an owned name, so a client that

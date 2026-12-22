@@ -3,6 +3,7 @@ import { getSession } from '@/lib/auth';
 import { checkProjectAccess } from '@/middleware/rbac';
 import { getDb, Collections } from '@/lib/firebase';
 import type { StorageConfig, StorageAlertSettings } from '@/types';
+import { toPublicStorageConfig } from '@/lib/public-project';
 
 /**
  * POST - Update alert settings for a storage connector
@@ -51,7 +52,7 @@ export async function POST(
 
         return NextResponse.json({
             success: true,
-            storageConfig: storageConfigs[index]
+            storageConfig: toPublicStorageConfig(storageConfigs[index])
         });
     } catch (error) {
         console.error('Failed to update storage alerts:', error);

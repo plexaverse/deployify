@@ -15,6 +15,7 @@ import { syncDeploymentStatus } from '@/lib/deployment';
 import { getProjectSlugForDeployment, validateRootDirectory, isValidGcpRegion } from '@/lib/utils';
 import { checkComputeResourceGate } from '@/lib/billing/compute-gate';
 import { CronJobConfig, Project } from '@/types';
+import { toPublicProject } from '@/lib/public-project';
 
 
 interface RouteParams {
@@ -89,7 +90,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         }
 
         return NextResponse.json(
-            { success: true, project, deployments, role },
+            { success: true, project: toPublicProject(project), deployments, role },
             { headers: securityHeaders }
         );
     } catch (error) {
@@ -331,7 +332,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         const updatedProject = await getProjectById(id);
 
         return NextResponse.json(
-            { success: true, project: updatedProject },
+            { success: true, project: toPublicProject(updatedProject) },
             { headers: securityHeaders }
         );
     } catch (error) {

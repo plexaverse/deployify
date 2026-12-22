@@ -8,6 +8,7 @@ import { config } from '@/lib/config';
 import { securityHeaders } from '@/lib/security';
 import { canGrantRole, getInviteRoleGuardMode } from '@/lib/team-roles';
 import { TeamRole } from '@/types';
+import { toPublicInvite } from '@/lib/public-project';
 
 interface RouteParams {
     params: Promise<{ id: string }>;
@@ -121,7 +122,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         await logAuditEvent(id, session.user.id, 'Member Invited', { email, role });
 
         return NextResponse.json(
-            { invite },
+            { invite: toPublicInvite(invite) },
             { status: 201, headers: securityHeaders }
         );
     } catch (error) {

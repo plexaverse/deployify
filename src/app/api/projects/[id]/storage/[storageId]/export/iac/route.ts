@@ -3,6 +3,8 @@ import { getSession } from '@/lib/auth';
 import { checkProjectAccess } from '@/middleware/rbac';
 import { getSecretValue } from '@/lib/gcp/secrets';
 import yaml from 'js-yaml';
+import { toPublicMetadata } from '@/lib/public-project';
+import { logAuditEvent } from '@/lib/audit';
 
 /**
  * GET - Export storage configuration as Infrastructure as Code (IaC)
@@ -25,7 +27,7 @@ export async function GET(
             return NextResponse.json({ error: access.error }, { status: access.status });
         }
 
-        const { project } = access;
+        const { project, role } = access;
         const storage = project.storageConfigs?.find(s => s.id === storageId);
 
         if (!storage) {
@@ -35,9 +37,17 @@ export async function GET(
         const { searchParams } = new URL(request.url);
         const format = searchParams.get('format') || 'json';
 
-        let connectionString = '';
-        if (storage.connectionStringSecretId) {
+        // The connection string holds the database password. Viewers get the same file with a
+        // placeholder, and the secret is not read for them at all. Terraform never contains it.
+        let connectionString = role === 'viewer' ? '<SET_CONNECTION_STRING>' : '';
+        if (role !== 'viewer' && format !== 'terraform' && storage.connectionStringSecretId) {
             connectionString = await getSecretValue(storage.connectionStringSecretId) || '';
+            await logAuditEvent(project.teamId || null, session.user.id, 'storage.connection_exported', {
+                projectId: id,
+                storageId,
+                storageName: storage.name,
+                format,
+            });
         }
 
         const envKey = storage.envKey || (
@@ -129,7 +139,7 @@ export async function GET(
                         environment: storage.environment,
                         env_key: envKey,
                         connection_string: connectionString,
-                        metadata: storage.metadata
+                        metadata: toPublicMetadata(storage.metadata)
                     }
                 });
                 contentType = 'application/x-yaml';
@@ -145,7 +155,7 @@ export async function GET(
                     environment: storage.environment,
                     envKey,
                     connectionString,
-                    metadata: storage.metadata
+                    metadata: toPublicMetadata(storage.metadata)
                 }, null, 2);
                 contentType = 'application/json';
                 break;

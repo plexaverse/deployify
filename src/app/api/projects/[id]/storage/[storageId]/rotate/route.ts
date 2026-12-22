@@ -5,6 +5,7 @@ import { logAuditEvent } from '@/lib/audit';
 import { checkProjectAccess } from '@/middleware/rbac';
 import { upsertSecret } from '@/lib/gcp/secrets';
 import type { StorageConfig } from '@/types';
+import { toPublicStorageConfig } from '@/lib/public-project';
 
 /**
  * POST - Rotate credentials for a storage connector
@@ -103,7 +104,7 @@ export async function POST(
         return NextResponse.json({
             success: true,
             lastRotatedAt: now.toISOString(),
-            storageConfig: updatedStorage,
+            storageConfig: toPublicStorageConfig(updatedStorage),
             refresh: refreshResult
         });
 

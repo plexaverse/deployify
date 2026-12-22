@@ -32,6 +32,18 @@ export type WorkspaceScopeResult =
     | { allowed: false; error: string; status: number };
 
 /**
+ * Projects the user created and can still open. listProjectsByUser() matches on the creator,
+ * so it also returns team projects of someone who has since left that team.
+ */
+export async function listAccessibleProjects(userId: string): Promise<Project[]> {
+    const projects = await listProjectsByUser(userId);
+    const teamIds = [...new Set(projects.flatMap((p) => (p.teamId ? [p.teamId] : [])))];
+    const memberships = await Promise.all(teamIds.map((teamId) => getTeamMembership(teamId, userId)));
+    const current = new Set(teamIds.filter((_, i) => memberships[i]));
+    return projects.filter((p) => !p.teamId || current.has(p.teamId));
+}
+
+/**
  * Resolve the set of projects a workspace-wide report may aggregate over.
  * When a teamId is supplied it is verified against TEAM_MEMBERSHIPS first --
  * the same check GET /api/projects and POST /api/infrastructure/remediate already perform.
@@ -44,7 +56,7 @@ export async function resolveWorkspaceProjects(
     const teamId = normalizeTeamId(rawTeamId);
 
     if (!teamId) {
-        return { allowed: true, projects: await listProjectsByUser(userId), teamId: null, role: null };
+        return { allowed: true, projects: await listAccessibleProjects(userId), teamId: null, role: null };
     }
 
     const membership = await getTeamMembership(teamId, userId);

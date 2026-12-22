@@ -4,6 +4,7 @@ import { updateProject, getProjectById } from '@/lib/db';
 import { checkProjectAccess } from '@/middleware/rbac';
 import { enableCloudArmor, getSecurityMetrics } from '@/lib/gcp/armor';
 import { securityHeaders } from '@/lib/security';
+import { toPublicProject } from '@/lib/public-project';
 
 interface RouteParams {
     params: Promise<{ id: string }>;
@@ -101,7 +102,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         const updatedProject = await getProjectById(id);
 
         return NextResponse.json(
-            { success: true, project: updatedProject },
+            { success: true, project: toPublicProject(updatedProject) },
             { headers: securityHeaders }
         );
 

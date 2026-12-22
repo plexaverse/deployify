@@ -5,6 +5,7 @@ import { syncSchema } from '@/lib/gcp/schema-sync';
 import { config } from '@/lib/config';
 import { updateProject } from '@/lib/db';
 import type { StorageConfig } from '@/types';
+import { toPublicStorageConfig } from '@/lib/public-project';
 
 /**
  * POST - Trigger schema and data synchronization from a source connector to this one
@@ -77,7 +78,7 @@ export async function POST(
             success: true,
             message: result.message,
             operationName: result.operationName,
-            storageConfig: targetStorage
+            storageConfig: toPublicStorageConfig(targetStorage)
         });
 
     } catch (error) {

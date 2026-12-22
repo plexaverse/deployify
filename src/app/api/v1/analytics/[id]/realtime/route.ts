@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import { getProjectById, getTeamMembership } from '@/lib/db';
+import { checkProjectAccess } from '@/middleware/rbac';
 import { getRealtimeStats } from '@/lib/analytics';
 
 export async function GET(
@@ -14,25 +14,12 @@ export async function GET(
         }
 
         const { id } = await params;
-        const project = await getProjectById(id);
-        if (!project) {
-            return NextResponse.json({ error: 'Project not found' }, { status: 404 });
+        const access = await checkProjectAccess(session.user.id, id);
+        if (!access.allowed) {
+            return NextResponse.json({ error: access.error }, { status: access.status });
         }
 
-        // Access control
-        const isOwner = project.userId === session.user.id;
-        let hasAccess = isOwner;
-
-        if (!hasAccess && project.teamId) {
-            const membership = await getTeamMembership(project.teamId, session.user.id);
-            if (membership) hasAccess = true;
-        }
-
-        if (!hasAccess) {
-            return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-        }
-
-        const realtime = await getRealtimeStats(project.id);
+        const realtime = await getRealtimeStats(access.project.id);
         return NextResponse.json(realtime);
     } catch (error) {
         console.error('Realtime API error:', error);

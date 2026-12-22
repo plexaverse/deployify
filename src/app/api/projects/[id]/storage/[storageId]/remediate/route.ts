@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { checkProjectAccess } from '@/middleware/rbac';
 import { remediateRisk, requiresPrivilegedRole } from '@/lib/gcp/remediation-utils';
+import { toPublicStorageConfig } from '@/lib/public-project';
 
 /**
  * POST - One-Click Remediation for identified security risks
@@ -58,7 +59,7 @@ export async function POST(
         return NextResponse.json({
             success: true,
             message: result.message,
-            storageConfig: result.storageConfig
+            storageConfig: toPublicStorageConfig(result.storageConfig)
         });
 
     } catch (error) {

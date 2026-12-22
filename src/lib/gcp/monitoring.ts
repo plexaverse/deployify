@@ -3661,6 +3661,8 @@ export async function getDatabaseLogs(
 
     let filter = `resource.type="cloudsql_database" AND resource.labels.database_id="${gcpProjectId}:${instanceId}"`;
     if (severity) {
+        // Comes from the URL and is placed inside a quoted filter value.
+        if (!/^[A-Za-z]+$/.test(severity)) throw new Error('Invalid log severity');
         filter += ` AND severity >= "${severity}"`;
     }
 

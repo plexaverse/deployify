@@ -18,6 +18,7 @@ import { checkStorageProvisionGate } from '@/lib/billing/provision-gate';
 import type { StorageConfig } from '@/types';
 import { validateConnectorInput } from '@/lib/storage-input';
 import { isSafeGcpSegment } from '@/lib/gcp/path';
+import { toPublicStorageConfig } from '@/lib/public-project';
 
 // Generate unique ID for storage configs
 function generateStorageId(): string {
@@ -49,13 +50,7 @@ export async function GET(
             // Phase 120: Attach Topology
             config.topology = deriveTopology(config);
 
-            if (config.metadata?.providerApiKey || config.metadata?.dbPassword) {
-                const safeMetadata = { ...config.metadata };
-                delete safeMetadata.providerApiKey;
-                delete safeMetadata.dbPassword;
-                return { ...config, metadata: safeMetadata };
-            }
-            return config;
+            return toPublicStorageConfig(config);
         });
 
         return NextResponse.json({ success: true, storageConfigs });
@@ -312,7 +307,7 @@ export async function POST(
 
         return NextResponse.json({
             success: true,
-            storageConfig: newStorageConfig,
+            storageConfig: toPublicStorageConfig(newStorageConfig),
         });
     } catch (error) {
         console.error('Failed to add storage config:', error);
@@ -654,7 +649,7 @@ export async function PATCH(
 
         return NextResponse.json({
             success: true,
-            storageConfig: updatedStorageConfig,
+            storageConfig: toPublicStorageConfig(updatedStorageConfig),
         });
     } catch (error) {
         console.error('Failed to update storage config:', error);

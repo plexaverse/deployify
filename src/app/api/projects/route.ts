@@ -18,6 +18,7 @@ import {
     repoOwnerKey,
 } from '@/lib/repo-binding';
 import type { EnvVariable, StorageConfig, StorageType } from '@/types';
+import { toPublicProject } from '@/lib/public-project';
 
 // GET /api/projects - List user's projects
 export async function GET(request: NextRequest) {
@@ -54,7 +55,7 @@ export async function GET(request: NextRequest) {
         }
 
         return NextResponse.json(
-            { success: true, projects },
+            { success: true, projects: projects.map(toPublicProject) },
             { headers: securityHeaders }
         );
     } catch (error) {
@@ -376,7 +377,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
             {
                 success: true,
-                project,
+                project: toPublicProject(project),
                 warning: warnings.length > 0 ? warnings.join(', ') : undefined
             },
             { status: 201, headers: securityHeaders }

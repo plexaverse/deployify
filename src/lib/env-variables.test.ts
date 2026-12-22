@@ -8,6 +8,7 @@ import {
     normalizeEnvDescription,
     resolveEnvValueUpdate,
     validateEnvKey,
+    looksEncrypted,
 } from './env-variables';
 
 describe('validateEnvKey', () => {
@@ -159,14 +160,15 @@ describe('resolveEnvValueUpdate', () => {
         assert.strictEqual(result, 'plain');
     });
 
-    test('turning secret on never double-encrypts an already-encrypted value', () => {
-        // Guards against a row whose isEncrypted flag drifted from its stored value;
-        // double-encrypting would make the secret permanently unreadable.
+    test('turning secret on treats a pasted ciphertext as plain text', () => {
+        // A value that was not encrypted by us must not become decryptable just because it
+        // starts with `enc:`. It may have been copied from another project.
         const result = resolveEnvValueUpdate(
-            { currentValue: 'enc:already', wasEncrypted: false, willEncrypt: true },
+            { currentValue: 'enc:aa:bb:cc', wasEncrypted: false, willEncrypt: true },
             codec
         );
-        assert.strictEqual(result, 'enc:already');
+        assert.strictEqual(result, 'enc:enc:aa:bb:cc');
+        assert.strictEqual(codec.decrypt(result), 'enc:aa:bb:cc');
     });
 
     test('turning secret off leaves an already-plain value alone', () => {
@@ -228,5 +230,14 @@ describe('descriptions are metadata, not configuration', () => {
             false,
             'the description must not appear as an exported key or value'
         );
+    });
+});
+
+describe('looksEncrypted', () => {
+    test('matches only what the server produces', () => {
+        assert.ok(looksEncrypted('enc:00ff:aa11:deadbeef'));
+        for (const v of ['enc:', 'enc:utf-8', 'encoded:a:b:c', 'postgres://a:b@c/d', '', undefined, 5]) {
+            assert.ok(!looksEncrypted(v), String(v));
+        }
     });
 });
