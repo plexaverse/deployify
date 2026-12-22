@@ -174,14 +174,53 @@ export function generateCloudRunDeployConfig(buildConfig: BuildSubmissionConfig)
 
     // Build env vars as args for Cloud Run
     // Use custom delimiter (^|||^) to handle commas and special chars in values
+    // Shared via the /workspace volume between build steps.
+    const RUNTIME_ENV_FILE = '/workspace/deployify-run-env.json';
+
+    // JSON is valid YAML, so gcloud accepts this for --env-vars-file. Values are read from
+    // the step's own environment and only the KEY NAMES are passed as argv, so this script
+    // and its args stay a fixed, tiny size however large the values are.
+    const RUNTIME_ENV_WRITER =
+        'import json,os,sys;' +
+        `json.dump({k: os.environ.get(k, "") for k in sys.argv[1:]}, open("${RUNTIME_ENV_FILE}", "w"))`;
+
     const envArgs: string[] = [];
     const envEntries = Object.entries(allRuntimeEnvVars);
+
+    // Cloud Build caps each step arg at 10,000 characters, and this one arg carries EVERY
+    // runtime env var, so it grows with their combined size. Stay well under the cap.
+    // Stay under CLOUD_BUILD_MAX_ARG with room for the flag and delimiter.
+    const ENV_ARG_SAFE_LIMIT = 9000;
+
+    // Set when the inline flag would be too long: the values are then written to a file in
+    // /workspace by an earlier step and passed as --env-vars-file instead.
+    let runtimeEnvFileStepEnv: string[] | null = null;
+    let runtimeEnvFileKeys: string[] = [];
+
     if (envEntries.length > 0) {
         // Format: ^|||^KEY1=VALUE1|||KEY2=VALUE2 (using ||| as separator instead of comma)
         const envVarString = envEntries
             .map(([key, value]) => `${key}=${value}`)
             .join('|||');
-        envArgs.push('--update-env-vars', `^|||^${envVarString}`);
+        const inlineArg = `^|||^${envVarString}`;
+
+        if (inlineArg.length <= ENV_ARG_SAFE_LIMIT) {
+            envArgs.push('--update-env-vars', inlineArg);
+        } else {
+            // NOTE ON SEMANTICS: --update-env-vars MERGES, --env-vars-file REPLACES the
+            // service's full set. Deployify always passes the complete desired set, so the
+            // only difference is that a variable set by hand in the GCP console would be
+            // dropped. That trade is taken only on this path, which otherwise cannot deploy
+            // at all; the common case below keeps merge semantics untouched.
+            console.warn(
+                `[CloudBuild] Runtime env vars are ${inlineArg.length} chars, over the ` +
+                `${ENV_ARG_SAFE_LIMIT} safe limit for a single build-step arg. Passing them ` +
+                `via --env-vars-file instead.`
+            );
+            runtimeEnvFileStepEnv = envEntries.map(([key, value]) => `${key}=${value}`);
+            runtimeEnvFileKeys = envEntries.map(([key]) => key);
+            envArgs.push('--env-vars-file', RUNTIME_ENV_FILE);
+        }
     }
 
     // Determine Cloud SQL instances and VPC requirements (Explicit + Detected)
@@ -202,11 +241,22 @@ export function generateCloudRunDeployConfig(buildConfig: BuildSubmissionConfig)
     });
 
     // Generate Docker ARGs for build-time env vars
+    // Cloud Build caps EACH build-step arg at 10,000 characters. Inlining values here as
+    // `--build-arg KEY=VALUE` made the docker-build command grow with the size of the
+    // build-time env vars, so one large value - a Firebase service-account private key is
+    // ~1.7 KB - pushed the step past the cap and the whole build was rejected with
+    // "invalid build: ... arg 1 too long (max: 10000)" before anything ran.
+    //
+    // Values now travel in the step's `env` instead, and `--build-arg KEY` with no `=value`
+    // tells Docker to take it from the environment. The command line stays a fixed size no
+    // matter how large the values are.
     const dockerBuildArgs: string[] = [];
+    const dockerBuildStepEnv: string[] = [];
     const dockerArgDeclarations: string[] = [];
     const dockerEnvFromArgs: string[] = [];
     Object.entries(buildEnvVars).forEach(([key, value]) => {
-        dockerBuildArgs.push('--build-arg', `${key}=${value}`);
+        dockerBuildArgs.push('--build-arg', key);
+        dockerBuildStepEnv.push(`${key}=${value}`);
         dockerArgDeclarations.push(`ARG ${key}`);
         // ENV references the ARG value using $$VAR syntax (escaped for Cloud Build)
         // Cloud Build will convert $$ to a single $, which Docker will then use to reference the ARG
@@ -370,6 +420,8 @@ node fix-next-config.js && rm fix-next-config.js`,
                     '.' // Current context directory
                 ].join(' ')
             ],
+            // Build-arg VALUES live here, not on the command line - see the note above.
+            ...(dockerBuildStepEnv.length > 0 ? { env: dockerBuildStepEnv } : {}),
             dir: '/workspace',
         },
         // Push to Artifact Registry (commit SHA tag)
@@ -397,6 +449,7 @@ node fix-next-config.js && rm fix-next-config.js`,
                     '.' // Current context directory
                 ].join(' ')
             ],
+            ...(dockerBuildStepEnv.length > 0 ? { env: dockerBuildStepEnv } : {}),
             dir: '/workspace',
         }]),
         // Ensure Cloud Run Service Agent and Default Compute SA have access to secrets and Cloud SQL
@@ -441,6 +494,13 @@ node fix-next-config.js && rm fix-next-config.js`,
 } || echo "Cache save failed, ignoring..."`
             ],
         }]),
+        // Write the runtime env file, only when the inline flag would exceed the arg cap.
+        ...(runtimeEnvFileStepEnv ? [{
+            name: 'gcr.io/google.com/cloudsdktool/cloud-sdk',
+            entrypoint: 'python3',
+            args: ['-c', RUNTIME_ENV_WRITER, ...runtimeEnvFileKeys],
+            env: runtimeEnvFileStepEnv,
+        }] : []),
         // Deploy to Cloud Run
         {
             name: 'gcr.io/google.com/cloudsdktool/cloud-sdk',
@@ -618,10 +678,49 @@ node fix-next-config.js && rm fix-next-config.js`,
 /**
  * Submit a build to Cloud Build using service account credentials
  */
+/** Cloud Build rejects any single build-step argument longer than this. */
+export const CLOUD_BUILD_MAX_ARG = 10000;
+
+/**
+ * First step argument that exceeds Cloud Build's per-argument limit, if any.
+ * Exported so the limit can be asserted in tests rather than rediscovered in production.
+ */
+export function findOverlongStepArg(
+    buildConfig: unknown
+): { step: number; arg: number; length: number } | null {
+    const steps = (buildConfig as { steps?: Array<{ args?: unknown[] }> })?.steps;
+    if (!Array.isArray(steps)) return null;
+
+    for (let i = 0; i < steps.length; i++) {
+        const args = steps[i]?.args;
+        if (!Array.isArray(args)) continue;
+        for (let j = 0; j < args.length; j++) {
+            const length = String(args[j] ?? '').length;
+            if (length > CLOUD_BUILD_MAX_ARG) {
+                return { step: i, arg: j, length };
+            }
+        }
+    }
+    return null;
+}
+
 export async function submitCloudBuild(
     buildConfig: object,
     projectRegion?: string | null
 ): Promise<{ buildId: string; logUrl: string; operationName: string }> {
+    // Fail with something actionable instead of Cloud Build's
+    // "invalid build: invalid .steps field: build step N arg M too long (max: 10000)",
+    // which names no variable and arrives only after a deployment record already exists.
+    const tooLong = findOverlongStepArg(buildConfig);
+    if (tooLong) {
+        throw new Error(
+            `Cannot submit build: step ${tooLong.step} argument ${tooLong.arg} is ` +
+            `${tooLong.length} characters, over Cloud Build's ${CLOUD_BUILD_MAX_ARG} limit. ` +
+            `This is almost always one very large environment variable. Shorten it, or store ` +
+            `it in Secret Manager and reference it from the connector instead of inlining it.`
+        );
+    }
+
     let accessToken: string;
     try {
         accessToken = await getGcpAccessToken();
