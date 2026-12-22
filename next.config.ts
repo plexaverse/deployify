@@ -4,8 +4,9 @@ const nextConfig: NextConfig = {
   // Enable standalone output for Docker deployments
   output: 'standalone',
 
-  // Optimize images
   images: {
+    // No page uses next/image, so the public resizing endpoint is not needed.
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: 'https',
