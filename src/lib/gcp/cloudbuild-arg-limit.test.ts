@@ -1,5 +1,9 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { generateCloudRunDeployConfig, findOverlongStepArg, CLOUD_BUILD_MAX_ARG } from './cloudbuild';
 
 // A realistic Firebase service-account private key: PEM, multi-line, ~1.7 KB.
@@ -70,7 +74,7 @@ describe('Cloud Build per-argument limit', () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const deploy = cfg.steps.find((s: any) => s.args?.includes('deploy'));
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const writer = cfg.steps.find((s: any) => s.entrypoint === 'python3');
+        const writer = cfg.steps.find((s: any) => s.entrypoint === 'node');
 
         assert.strictEqual(findOverlongStepArg(cfg), null, 'no argument may exceed the limit');
         assert.ok(deploy.args.includes('--env-vars-file'));
@@ -80,6 +84,20 @@ describe('Cloud Build per-argument limit', () => {
         assert.deepStrictEqual(writer.args.slice(2).sort(), Object.keys(runtimeEnvVars).sort());
         assert.strictEqual(writer.env.length, Object.keys(runtimeEnvVars).length);
         assert.ok(writer.args.every((a: string) => a.length < 500));
+
+        // Run the writer for real, as the step would, and read back what it wrote.
+        // The image must ship the interpreter: cloud-sdk has no python3 on PATH.
+        assert.strictEqual(writer.name, 'node:20-alpine');
+        const out = join(mkdtempSync(join(tmpdir(), 'envfile-')), 'env.json');
+        const script = writer.args[1].replace('/workspace/deployify-run-env.json', out);
+        const stepEnv = Object.fromEntries(writer.env.map((e: string) => {
+            const i = e.indexOf('=');
+            return [e.slice(0, i), e.slice(i + 1)];
+        }));
+        execFileSync(process.execPath, ['-e', script, ...writer.args.slice(2)], {
+            env: { ...process.env, ...stepEnv },
+        });
+        assert.deepStrictEqual(JSON.parse(readFileSync(out, 'utf8')), runtimeEnvVars);
     });
 
     test('findOverlongStepArg reports the exact offending argument', () => {

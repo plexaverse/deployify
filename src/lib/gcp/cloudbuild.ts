@@ -180,9 +180,12 @@ export function generateCloudRunDeployConfig(buildConfig: BuildSubmissionConfig)
     // JSON is valid YAML, so gcloud accepts this for --env-vars-file. Values are read from
     // the step's own environment and only the KEY NAMES are passed as argv, so this script
     // and its args stay a fixed, tiny size however large the values are.
+    // Node, not Python: the cloud-sdk image has no python3 on PATH (the first build that
+    // took this path failed with `exec: "python3": executable file not found`). With
+    // `node -e <script> k1 k2`, process.argv is [node, k1, k2].
     const RUNTIME_ENV_WRITER =
-        'import json,os,sys;' +
-        `json.dump({k: os.environ.get(k, "") for k in sys.argv[1:]}, open("${RUNTIME_ENV_FILE}", "w"))`;
+        'const o={};for(const k of process.argv.slice(1))o[k]=process.env[k]??"";' +
+        `require("fs").writeFileSync(${JSON.stringify(RUNTIME_ENV_FILE)},JSON.stringify(o));`;
 
     const envArgs: string[] = [];
     const envEntries = Object.entries(allRuntimeEnvVars);
@@ -496,9 +499,9 @@ node fix-next-config.js && rm fix-next-config.js`,
         }]),
         // Write the runtime env file, only when the inline flag would exceed the arg cap.
         ...(runtimeEnvFileStepEnv ? [{
-            name: 'gcr.io/google.com/cloudsdktool/cloud-sdk',
-            entrypoint: 'python3',
-            args: ['-c', RUNTIME_ENV_WRITER, ...runtimeEnvFileKeys],
+            name: 'node:20-alpine',
+            entrypoint: 'node',
+            args: ['-e', RUNTIME_ENV_WRITER, ...runtimeEnvFileKeys],
             env: runtimeEnvFileStepEnv,
         }] : []),
         // Deploy to Cloud Run
