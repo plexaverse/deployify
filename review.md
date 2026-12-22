@@ -59,7 +59,7 @@ have a `NODE_ENV !== 'production'` term. 4 tests pin it.
 Router applications"* and *"Middleware / Proxy redirects can be cache-poisoned"*.
 `src/proxy.ts` is this platform's only edge auth gate, so a proxy bypass **is** an auth
 bypass.
-**Now:** `next@16.3.4`.
+**Now:** `next@16.4.6`. (16.3.4 at first, which was not new enough, see §13.)
 **Verify:** `npm audit --omit=dev --json | grep -c '"next"'` → 0.
 **Risk:** a minor Next upgrade. tsc, lint, 585 tests and `next build` all pass. ⚠️ Worth a
 manual smoke test of routing and the edge proxy before you trust it in production.
@@ -498,12 +498,50 @@ deleted after import.
 - Editing a provisioned connector that has no bound resource no longer returns 500.
 
 ### 12.7 Still open — needs a decision, not a patch
-- **Shared service account.** Tenant services, builds and migrations all run as one platform
-  account. 12.1 and 12.2 close the known paths; per-tenant accounts are the real fix.
+- **Accounts for apps and builds.** The code is there (§13), the switch-over is a manual step.
 - **Redirect logins on `<slug>.` sites.** The proxy follows redirects itself, so a cookie set on
   a 302 is lost and the browser URL does not change. This is older than this work. Passing
   redirects through would fix it, but changes behaviour for every tenant site.
-- **Firestore branch names** default to `db-pr12`, which collides between tenants.
-- **Clone with data** keeps the source's resource name, so the import targets the source.
+- ~~Firestore branch names~~ Done in §13.
+- ~~Clone with data~~ Done in §13.
 - **`default-waf-policy` is shared**, so one tenant's IP block applies to all.
-- **Connection checks** will open a TCP connection to any host and port, including internal ones.
+- **Connection checks** refuse this machine and the metadata service, and log private addresses
+  (`DB_ADDRESS_GUARD_MODE`).
+
+---
+
+# 13 · Third pass, branch `fix/security-hardening`
+
+One commit per group, so each can be read or reverted on its own. 774 tests, tsc, lint, the
+production build and `npm ci --dry-run` pass. New switches are explained in `env.example`.
+
+| Commit | What | What users may notice |
+|---|---|---|
+| `f373f34f` | Names and regions are checked before they go into a Google Cloud address | nothing |
+| `3e814e7e` | App code stays out of the build steps that have rights | first build after this has no cache |
+| `95b1e32a` | Secrets are sent only to roles that may have them | viewers see placeholders |
+| `0e2b8ec4` | Data Lab read-only mode is enforced by the database | roles with access rules can run saved queries only |
+| `1ac7268e` | A connector's hold on a resource ends when it should | copies into another project need owner or admin and cannot manage the database; preview Firestore names are new |
+| `b52a4f99` | Hard limits on paid resources | very large sizes are refused, Spanner stops at 3 nodes |
+| `012cffa4` | Proxy for tenant sites | request bodies over 32 MB are refused |
+| `27880724` | Webhooks reach the right project | pull requests from forks of strangers are not built |
+| `98d2c5fe` | Packages | the unused image resizing address is off |
+| `87d4db57` | Own accounts for apps and builds | nothing until switched on |
+| `1a954893` | The encryption key can be changed | nothing until changed |
+| `7580eb86` | Sign-up can be closed | nothing until switched on; the login page now shows errors |
+| `05c65f58` | Cron names, CLI login, sign-out, storage buckets | an old CLI still works; a new CLI needs the new dashboard |
+
+### Not tested on real Google Cloud
+The changed build steps, Data Lab on a real database, Redis passwords, bucket checks and the
+separate accounts were tested with stand-ins only. **After the first deploy:** deploy one small
+app, open it, run one Data Lab query, and open one pull request.
+
+### Manual steps, in this order
+1. Deploy, then do the test above.
+2. `scripts/setup-identities.sh`, one step at a time. It prints the commands; `APPLY=1` runs them.
+3. Change the keys as described in `scripts/reencrypt-secrets.ts`.
+
+### To go back
+Each commit can be reverted. Without a new deploy: `COMPUTE_LIMIT_MODE=audit`,
+`FORK_PR_PREVIEW_MODE=all`, `PROJECT_REPO_RESOLUTION_MODE=legacy`, or a higher
+`STORAGE_HARD_LIMIT_*`.
