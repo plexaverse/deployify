@@ -3,7 +3,7 @@ import { ensureImageRepositoryExists } from '@/lib/gcp/artifacts';
 import { getGcpAccessToken } from '@/lib/gcp/auth';
 import { getDockerfile } from '@/lib/dockerfiles';
 import { generateServiceName, isValidGcpRegion, sanitizeLabel } from '@/lib/utils';
-import { getProxyOrchestrationCommand } from '@/lib/gcp/cloudsql';
+import { tenantCommandStep, type BuildStep } from '@/lib/gcp/tenant-step';
 import { clampInstanceBounds, getComputeLimitMode, getInstanceCeilings } from '@/lib/gcp/instance-limits';
 import type { Deployment } from '@/types';
 import { gcpPath } from '@/lib/gcp/path';
@@ -11,6 +11,11 @@ import { gcpPath } from '@/lib/gcp/path';
 const CLOUD_BUILD_API = 'https://cloudbuild.googleapis.com/v1';
 const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
 const CACHE_BUCKET = `${gcpProjectId}_deployify_cache`;
+
+/** Written on every image we build, and checked before its layers are reused. */
+const IMAGE_OWNER_LABEL = 'deployify.project';
+/** Local tag given to an earlier image once its owner has been checked. */
+const VERIFIED_CACHE_IMAGE = 'dfy-verified-cache:latest';
 
 // C0 controls + DEL. Never legitimately present in a path, a build command or an env var name.
 const CONTROL_CHARS = /[\u0000-\u001F\u007F]/;
@@ -108,6 +113,12 @@ export function generateCloudRunDeployConfig(buildConfig: BuildSubmissionConfig)
     if (!isValidGcpRegion(projectRegion)) {
         throw new Error('Invalid project region. Choose a region in Project Settings and deploy again.');
     }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(commitSha)) {
+        throw new Error('Invalid commit id');
+    }
+    if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(repoFullName)) {
+        throw new Error('Invalid repository name');
+    }
 
     // Ownership label for the shared GCP project. --update-labels merges, so it never
     // clobbers labels a tenant set by hand. ON by default: this label is what
@@ -185,13 +196,14 @@ export function generateCloudRunDeployConfig(buildConfig: BuildSubmissionConfig)
     const RUNTIME_ENV_FILE = '/workspace/deployify-run-env.json';
 
     // JSON is valid YAML, so gcloud accepts this for --env-vars-file. Values are read from
-    // the step's own environment and only the KEY NAMES are passed as argv, so this script
-    // and its args stay a fixed, tiny size however large the values are.
+    // the step's own environment, so this script and its args stay a fixed, tiny size however
+    // large the values are.
+    // The tenant's names travel as DATA (DFY_KEYS) and the values under our own names (V0, V1).
+    // Used directly, a variable called NODE_OPTIONS would change how this step itself runs.
     // Node, not Python: the cloud-sdk image has no python3 on PATH (the first build that
-    // took this path failed with `exec: "python3": executable file not found`). With
-    // `node -e <script> k1 k2`, process.argv is [node, k1, k2].
+    // took this path failed with `exec: "python3": executable file not found`).
     const RUNTIME_ENV_WRITER =
-        'const o={};for(const k of process.argv.slice(1))o[k]=process.env[k]??"";' +
+        'const o={};JSON.parse(process.env.DFY_KEYS).forEach((k,i)=>{o[k]=process.env["V"+i]??""});' +
         `require("fs").writeFileSync(${JSON.stringify(RUNTIME_ENV_FILE)},JSON.stringify(o));`;
 
     const envArgs: string[] = [];
@@ -205,7 +217,6 @@ export function generateCloudRunDeployConfig(buildConfig: BuildSubmissionConfig)
     // Set when the inline flag would be too long: the values are then written to a file in
     // /workspace by an earlier step and passed as --env-vars-file instead.
     let runtimeEnvFileStepEnv: string[] | null = null;
-    let runtimeEnvFileKeys: string[] = [];
 
     if (envEntries.length > 0) {
         // Format: ^|||^KEY1=VALUE1|||KEY2=VALUE2 (using ||| as separator instead of comma)
@@ -227,8 +238,10 @@ export function generateCloudRunDeployConfig(buildConfig: BuildSubmissionConfig)
                 `${ENV_ARG_SAFE_LIMIT} safe limit for a single build-step arg. Passing them ` +
                 `via --env-vars-file instead.`
             );
-            runtimeEnvFileStepEnv = envEntries.map(([key, value]) => `${key}=${value}`);
-            runtimeEnvFileKeys = envEntries.map(([key]) => key);
+            runtimeEnvFileStepEnv = [
+                `DFY_KEYS=${JSON.stringify(envEntries.map(([key]) => key))}`,
+                ...envEntries.map(([, value], i) => `V${i}=${value}`),
+            ];
             envArgs.push('--env-vars-file', RUNTIME_ENV_FILE);
         }
     }
@@ -257,16 +270,35 @@ export function generateCloudRunDeployConfig(buildConfig: BuildSubmissionConfig)
     // ~1.7 KB - pushed the step past the cap and the whole build was rejected with
     // "invalid build: ... arg 1 too long (max: 10000)" before anything ran.
     //
-    // Values now travel in the step's `env` instead, and `--build-arg KEY` with no `=value`
-    // tells Docker to take it from the environment. The command line stays a fixed size no
-    // matter how large the values are.
-    const dockerBuildArgs: string[] = [];
+    // Values now travel in the step's `env` instead, under names WE choose (V0, V1, ...), and a
+    // small loop turns them back into `--build-arg KEY=VALUE`. The command stays a fixed size
+    // no matter how many variables there are or how large they are.
+    //
+    // The tenant's own names must not be used for the step's environment: the step runs with
+    // the build account's credentials, and names such as BASH_ENV, LD_PRELOAD or DOCKER_HOST
+    // change what the step itself executes.
     const dockerBuildStepEnv: string[] = [];
     const dockerArgDeclarations: string[] = [];
     const dockerEnvFromArgs: string[] = [];
-    Object.entries(buildEnvVars).forEach(([key, value]) => {
-        dockerBuildArgs.push('--build-arg', key);
-        dockerBuildStepEnv.push(`${key}=${value}`);
+    const buildEnvEntries = Object.entries(buildEnvVars).filter(([key]) => {
+        if (/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(key)) return true;
+        console.warn(`[CloudBuild] Skipping build variable with an unusable name: ${JSON.stringify(key.slice(0, 80))}`);
+        return false;
+    });
+    if (buildEnvEntries.length > 0) {
+        dockerBuildStepEnv.push(`DFY_KEYS=${buildEnvEntries.map(([key]) => key).join(' ')}`);
+    }
+    // The one name that is meant for Docker itself, limited to its two real values.
+    if (buildEnvVars.DOCKER_BUILDKIT === '0' || buildEnvVars.DOCKER_BUILDKIT === '1') {
+        dockerBuildStepEnv.push(`DOCKER_BUILDKIT=${buildEnvVars.DOCKER_BUILDKIT}`);
+    }
+    // `$$` is a literal `$` in a Cloud Build config.
+    const dockerBuildCommand = (...options: string[]) =>
+        'args=(); i=0; for key in $$DFY_KEYS; do ' +
+        'value="V$$i"; args+=(--build-arg "$$key=$${!value}"); i=$$((i+1)); done; ' +
+        `docker build ${options.join(' ')} ` + '"$${args[@]}" .';
+    buildEnvEntries.forEach(([key, value], i) => {
+        dockerBuildStepEnv.push(`V${i}=${value}`);
         dockerArgDeclarations.push(`ARG ${key}`);
         // ENV references the ARG value using $$VAR syntax (escaped for Cloud Build)
         // Cloud Build will convert $$ to a single $, which Docker will then use to reference the ARG
@@ -343,18 +375,29 @@ export function generateCloudRunDeployConfig(buildConfig: BuildSubmissionConfig)
         return s;
     })));
 
+    // The project id is part of the key because the slug alone is not unique: a preview slug
+    // (`shop-pr-7`) can equal another project's own slug, and a restored cache is executed by
+    // the build tool. Without an id there is no safe key, so the cache is skipped.
+    const cacheObject = deployifyProjectId && /^[A-Za-z0-9_-]+$/.test(deployifyProjectId)
+        ? `gs://${CACHE_BUCKET}/${deployifyProjectId}/${projectSlug}.tgz`
+        : null;
+
     // Helper to safely escape arguments for bash -c execution (avoiding the 100 max args limit)
     const escapeBashArg = (arg: string) => `'${arg.replace(/'/g, "'\\''")}'`;
 
     // Define common steps shared between both deployment methods
-    const commonSteps = [
+    const commonSteps: BuildStep[] = [
         // Restore cache from GCS
+        // The folder is always created: the generated Dockerfile copies it unless `force` is set.
+        // The archive goes to the step's own /tmp, never through a path in the repository.
         ...(!force ? [{
             name: 'gcr.io/cloud-builders/gsutil',
             entrypoint: 'bash',
             args: [
                 '-c',
-                `mkdir -p ${workDir}/restore_cache/cache && (gsutil cp gs://${CACHE_BUCKET}/${projectSlug}.tgz cache.tgz && tar -xzf cache.tgz -C ${workDir}/restore_cache || echo "No cache found or restore failed")`,
+                `rm -rf ${workDir}/restore_cache && mkdir -p ${workDir}/restore_cache/cache` + (cacheObject
+                    ? ` && (gsutil cp ${cacheObject} /tmp/cache.tgz && tar -xzf /tmp/cache.tgz -C ${workDir}/restore_cache || echo "No cache found or restore failed")`
+                    : ''),
             ],
         }] : []),
         // Create a Dockerfile if it doesn't exist (only if not using custom Dockerfile)
@@ -365,7 +408,7 @@ export function generateCloudRunDeployConfig(buildConfig: BuildSubmissionConfig)
                 '-c',
                 isDockerFramework
                     ? 'echo "Using existing Dockerfile..."'
-                    : `if [ ! -f ${workDir}/Dockerfile ]; then cat > ${workDir}/Dockerfile << '${dockerfileHeredoc}'
+                    : `if [ ! -f ${workDir}/Dockerfile ]; then rm -f ${workDir}/Dockerfile && cat > ${workDir}/Dockerfile << '${dockerfileHeredoc}'
 ${dockerfileContent}
 ${dockerfileHeredoc}
 fi`,
@@ -373,12 +416,14 @@ fi`,
         },
         // Check if next.config has output: 'standalone' (only for Next.js/default)
         ...(isNextjs ? [{
+            // Passed to node directly. Writing it into the repository first let a repository
+            // that already had something at that path run its own code in this step.
             name: 'node:20-alpine',
-            entrypoint: 'sh',
+            entrypoint: 'node',
+            dir: workDir,
             args: [
-                '-c',
-                `cd ${workDir} && cat > fix-next-config.js << 'EOF'
-const fs = require('fs');
+                '-e',
+                `const fs = require('fs');
 const files = ['next.config.ts', 'next.config.js', 'next.config.mjs'];
 for (const f of files) {
   if (fs.existsSync(f)) {
@@ -403,16 +448,23 @@ for (const f of files) {
       if (replaced) fs.writeFileSync(f, content);
     }
   }
-}
-EOF
-node fix-next-config.js && rm fix-next-config.js`,
+}`,
             ],
         }] : []),
-        // Pull the latest image for caching
+        // Pull the latest image for caching, but only if THIS project built it. Preview and
+        // branch images are named after a slug that another project could also produce, and a
+        // cached layer runs as part of this build. `--label` on the command line wins over a
+        // LABEL in the Dockerfile, so a tenant cannot forge the owner.
         {
             name: 'gcr.io/cloud-builders/docker',
             entrypoint: 'bash',
-            args: ['-c', `docker pull ${latestImageName} || exit 0`],
+            args: [
+                '-c',
+                `docker pull ${latestImageName} && ` +
+                `[ -n ${escapeBashArg(deployifyProjectId || '')} ] && ` +
+                `[ "$$(docker inspect -f '{{index .Config.Labels "${IMAGE_OWNER_LABEL}"}}' ${latestImageName})" = ${escapeBashArg(deployifyProjectId || '')} ] && ` +
+                `docker tag ${latestImageName} ${VERIFIED_CACHE_IMAGE} || echo "No earlier image from this project to reuse"`,
+            ],
         },
         // Build the Docker image with build-time env vars and caching
         {
@@ -420,15 +472,13 @@ node fix-next-config.js && rm fix-next-config.js`,
             entrypoint: 'bash',
             args: [
                 '-c',
-                [
-                    'docker', 'build',
+                dockerBuildCommand(
                     '-t', escapeBashArg(imageName),
                     '-t', escapeBashArg(latestImageName),
-                    '--cache-from', escapeBashArg(latestImageName),
-                    ...dockerBuildArgs.map(escapeBashArg),
+                    '--cache-from', VERIFIED_CACHE_IMAGE,
+                    '--label', escapeBashArg(`${IMAGE_OWNER_LABEL}=${deployifyProjectId || ''}`),
                     '-f', escapeBashArg(`${workDir}/Dockerfile`),
-                    '.' // Current context directory
-                ].join(' ')
+                )
             ],
             // Build-arg VALUES live here, not on the command line - see the note above.
             ...(dockerBuildStepEnv.length > 0 ? { env: dockerBuildStepEnv } : {}),
@@ -450,14 +500,11 @@ node fix-next-config.js && rm fix-next-config.js`,
             entrypoint: 'bash',
             args: [
                 '-c',
-                [
-                    'docker', 'build',
+                dockerBuildCommand(
                     '--target', 'builder',
                     '-t', escapeBashArg(`${imageName}-builder`),
-                    ...dockerBuildArgs.map(escapeBashArg),
                     '-f', escapeBashArg(`${workDir}/Dockerfile`),
-                    '.' // Current context directory
-                ].join(' ')
+                )
             ],
             ...(dockerBuildStepEnv.length > 0 ? { env: dockerBuildStepEnv } : {}),
             dir: '/workspace',
@@ -483,21 +530,22 @@ node fix-next-config.js && rm fix-next-config.js`,
         }] : []),
         // Extract and Save Cache to GCS (Non-blocking)
         // Note: Running in dir: workDir, so relative paths work as expected
-        ...(isDockerFramework ? [] : [{
+        ...(isDockerFramework || !cacheObject ? [] : [{
             name: 'gcr.io/cloud-builders/docker',
             entrypoint: 'bash',
             dir: workDir,
             args: [
                 '-c',
                 `{
+  rm -rf .build_cache_export && \
   docker create --name cache_extractor ${imageName}-builder && \
   mkdir -p .build_cache_export && \
   (docker cp cache_extractor:/app/${cachePath} .build_cache_export/cache || echo "No ${cachePath} found") && \
   docker rm cache_extractor && \
   if [ -d .build_cache_export/cache ]; then \
-    tar -czf cache.tgz -C .build_cache_export cache && \
+    tar -czf /tmp/cache.tgz -C .build_cache_export cache && \
     (gsutil mb gs://${CACHE_BUCKET} || true) && \
-    gsutil cp cache.tgz gs://${CACHE_BUCKET}/${projectSlug}.tgz; \
+    gsutil cp /tmp/cache.tgz ${cacheObject}; \
   else \
     echo "No cache to save"; \
   fi
@@ -508,7 +556,7 @@ node fix-next-config.js && rm fix-next-config.js`,
         ...(runtimeEnvFileStepEnv ? [{
             name: 'node:20-alpine',
             entrypoint: 'node',
-            args: ['-e', RUNTIME_ENV_WRITER, ...runtimeEnvFileKeys],
+            args: ['-e', RUNTIME_ENV_WRITER],
             env: runtimeEnvFileStepEnv,
         }] : []),
         // Deploy to Cloud Run
@@ -589,50 +637,13 @@ node fix-next-config.js && rm fix-next-config.js`,
         );
 
         if (deployStepIndex !== -1) {
-            const migrationSteps = migrations.map((m, i) => {
-                const cloudSqlMatch = m.connectionString.match(/\/cloudsql\/([a-z0-9-]+:[a-z0-9-]+:[a-z0-9-]+)/i);
-                const instanceConnectionName = cloudSqlMatch ? cloudSqlMatch[1] : null;
-
-                if (instanceConnectionName) {
-                    const isMysql = m.connectionString.includes('mysql');
-                    // Rewrite connection string to use Unix socket at /workspace for IAM-based connectivity in build environment
-                    let proxyConnectionString = m.connectionString;
-                    if (isMysql) {
-                        proxyConnectionString = m.connectionString.replace(/host=[^&?]+/, `socket=/workspace/${instanceConnectionName}`);
-                    } else {
-                        proxyConnectionString = m.connectionString.replace(/host=[^&?]+/, `host=/workspace/${instanceConnectionName}`);
-                    }
-
-                    return {
-                        name: 'node:20',
-                        entrypoint: 'sh',
-                        dir: workDir,
-                        args: [
-                            '-c',
-                            `${getProxyOrchestrationCommand(instanceConnectionName)} && ` +
-                            `npm install && ${m.command}`
-                        ],
-                        env: [
-                            `${m.envKey}=${proxyConnectionString}`
-                        ],
-                        id: `migration-${i}`
-                    };
-                }
-
-                return {
-                    name: 'node:20',
-                    entrypoint: 'sh',
-                    dir: workDir,
-                    args: [
-                        '-c',
-                        `npm install && ${m.command}`
-                    ],
-                    env: [
-                        `${m.envKey}=${m.connectionString}`
-                    ],
-                    id: `migration-${i}`
-                };
-            });
+            const migrationSteps = migrations.map((m, i) => tenantCommandStep({
+                command: m.command,
+                workDir,
+                envKey: m.envKey,
+                connectionString: m.connectionString,
+                id: `migration-${i}`,
+            }));
 
             // Insert migration steps before deployment
             commonSteps.splice(deployStepIndex, 0, ...migrationSteps);
@@ -649,7 +660,15 @@ node fix-next-config.js && rm fix-next-config.js`,
                     entrypoint: 'bash',
                     args: [
                         '-c',
-                        `git clone https://x-access-token:${gitToken}@github.com/${repoFullName} . && git checkout ${commitSha}`,
+                        // git keeps the clone address, token included, in .git/config. The
+                        // whole folder is then copied into the image build, where the tenant's
+                        // packages and scripts run, so the token is taken out right away. .git
+                        // itself stays: some builds read the commit id from it.
+                        `git clone ${escapeBashArg(`https://x-access-token:${gitToken}@github.com/${repoFullName}`)} . && ` +
+                        `git remote set-url origin ${escapeBashArg(`https://github.com/${repoFullName}.git`)} && ` +
+                        // Older git versions also write the clone address into the reflog.
+                        `git reflog expire --expire=now --all && ` +
+                        `git checkout ${escapeBashArg(commitSha)}`,
                     ],
                 },
                 ...commonSteps

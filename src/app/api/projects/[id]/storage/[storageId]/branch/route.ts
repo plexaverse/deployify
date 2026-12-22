@@ -8,6 +8,7 @@ import { ensureEphemeralDatabase as ensureFirestoreBranch, validateDatabaseId } 
 import { runSeed } from '@/lib/gcp/seeding';
 import { getLatestDeployment } from '@/lib/db';
 import type { StorageConfig } from '@/types';
+import { assertBuildMayConnect } from '@/lib/gcp/iam-connection';
 
 /**
  * POST - Trigger provisioning of an ephemeral storage branch
@@ -370,6 +371,7 @@ export async function POST(
             const commitSha = latestDeploy?.gitCommitSha || 'main';
 
             try {
+                assertBuildMayConnect(branchConn, storageConfig);
                 const { operationName } = await runSeed(
                     project.id,
                     project.repoFullName,

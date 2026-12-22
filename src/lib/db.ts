@@ -16,6 +16,7 @@ import { pickRepoBindingOwner, REPO_COLLISION_SCAN_LIMIT } from '@/lib/repo-bind
 import { config } from '@/lib/config';
 import type { QueryDocumentSnapshot, DocumentData, DocumentSnapshot, Firestore } from 'firebase-admin/firestore';
 import { gcpPath } from '@/lib/gcp/path';
+import { assertBuildMayConnect } from '@/lib/gcp/iam-connection';
 // ============= User Operations =============
 
 export async function createUser(userData: Omit<User, 'id' | 'createdAt' | 'updatedAt'>): Promise<User> {
@@ -562,6 +563,8 @@ export async function getMigrationsForDeployment(
                     context
                 );
             }
+
+            assertBuildMayConnect(connectionString, storage);
 
             let envKey = storage.envKey;
             if (!envKey) {

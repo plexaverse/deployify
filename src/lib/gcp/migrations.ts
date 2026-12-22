@@ -3,7 +3,7 @@ import mysql from 'mysql2/promise';
 import { Migration, StorageType } from '@/types';
 import { getGcpAccessToken } from './auth';
 import { config } from '@/lib/config';
-import { getProxyOrchestrationCommand } from './cloudsql';
+import { tenantCommandStep, type BuildStep } from './tenant-step';
 import { getRepoContents } from '../github';
 import { gcpPath } from '@/lib/gcp/path';
 
@@ -283,13 +283,7 @@ export async function runMigration(
 
     const workDir = rootDirectory ? `/workspace/${rootDirectory.replace(/^\/+|\/+$/g, '')}` : '/workspace';
 
-    const steps: {
-        name: string;
-        entrypoint: string;
-        args: string[];
-        dir?: string;
-        env?: string[];
-    }[] = [];
+    const steps: BuildStep[] = [];
 
     // Add pre-migration backup step if requested for Cloud SQL
     const cloudSqlMatch = connectionString.match(/\/cloudsql\/([a-z0-9-]+:[a-z0-9-]+:[a-z0-9-]+)/i);
@@ -310,34 +304,7 @@ export async function runMigration(
         });
     }
 
-    let finalConnectionString = connectionString;
-    let finalCommand = `npm install && ${command}`;
-
-    if (instanceConnectionName) {
-        const isMysql = connectionString.includes('mysql');
-        // Rewrite connection string to use Unix socket at /workspace for IAM-based connectivity in build environment
-        if (isMysql) {
-            finalConnectionString = connectionString.replace(/host=[^&?]+/, `socket=/workspace/${instanceConnectionName}`);
-        } else {
-            finalConnectionString = connectionString.replace(/host=[^&?]+/, `host=/workspace/${instanceConnectionName}`);
-        }
-
-        finalCommand = `${getProxyOrchestrationCommand(instanceConnectionName)} && ` +
-            `npm install && ${command}`;
-    }
-
-    steps.push({
-        name: 'node:20',
-        entrypoint: 'sh',
-        dir: workDir,
-        args: [
-            '-c',
-            finalCommand
-        ],
-        env: [
-            `${envKey}=${finalConnectionString}`
-        ]
-    });
+    steps.push(tenantCommandStep({ command, workDir, envKey, connectionString }));
 
     const buildConfig = {
         source: {
@@ -398,24 +365,6 @@ export async function runRollback(
     const repoName = repoFullName.split('/')[1] || repoFullName;
     const workDir = rootDirectory ? `/workspace/${rootDirectory.replace(/^\/+|\/+$/g, '')}` : '/workspace';
 
-    const cloudSqlMatch = connectionString.match(/\/cloudsql\/([a-z0-9-]+:[a-z0-9-]+:[a-z0-9-]+)/i);
-    const instanceConnectionName = cloudSqlMatch ? cloudSqlMatch[1] : null;
-
-    let finalConnectionString = connectionString;
-    let finalCommand = `npm install && ${command}`;
-
-    if (instanceConnectionName) {
-        const isMysql = connectionString.includes('mysql');
-        if (isMysql) {
-            finalConnectionString = connectionString.replace(/host=[^&?]+/, `socket=/workspace/${instanceConnectionName}`);
-        } else {
-            finalConnectionString = connectionString.replace(/host=[^&?]+/, `host=/workspace/${instanceConnectionName}`);
-        }
-
-        finalCommand = `${getProxyOrchestrationCommand(instanceConnectionName)} && ` +
-            `npm install && ${command}`;
-    }
-
     const buildConfig = {
         source: {
             connectedRepository: {
@@ -423,20 +372,7 @@ export async function runRollback(
                 revision: commitSha,
             },
         },
-        steps: [
-            {
-                name: 'node:20',
-                entrypoint: 'sh',
-                dir: workDir,
-                args: [
-                    '-c',
-                    finalCommand
-                ],
-                env: [
-                    `${envKey}=${finalConnectionString}`
-                ]
-            }
-        ],
+        steps: [tenantCommandStep({ command, workDir, envKey, connectionString })],
         tags: ['deployify-rollback', projectId],
     };
 

@@ -39,6 +39,11 @@ export async function runExternalDump(
 
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const dbsToDump = databases.length > 0 ? databases : ['app']; // Default to 'app' if not specified
+    // Each name is written into the shell script and file name below.
+    const badName = dbsToDump.find((db) => typeof db !== 'string' || !/^[A-Za-z0-9_][A-Za-z0-9_-]{0,62}$/.test(db));
+    if (badName !== undefined) {
+        throw new Error('Database names can only contain letters, numbers, _ and -');
+    }
 
     // Build steps for each database
     const steps = [];

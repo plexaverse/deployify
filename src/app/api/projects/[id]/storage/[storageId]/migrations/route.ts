@@ -5,6 +5,7 @@ import { getSecretValue } from '@/lib/gcp/secrets';
 import { listMigrations, runMigration, getMigrationStatus } from '@/lib/gcp/migrations';
 import type { StorageConfig } from '@/types';
 import { getProjectById } from '@/lib/db';
+import { assertBuildMayConnect } from '@/lib/gcp/iam-connection';
 
 /**
  * List applied migrations for a storage connector or get status of an active operation
@@ -137,6 +138,8 @@ export async function POST(
         if (!connectionString && process.env.MOCK_DB !== 'true') {
             return NextResponse.json({ success: false, error: 'Connection string not configured' }, { status: 400 });
         }
+
+        assertBuildMayConnect(connectionString, storageConfig, Boolean(takeBackup));
 
         const commitSha = project.latestDeployment?.gitCommitSha || 'main';
         const envKey = storageConfig.envKey || (storageConfig.type === 'memorystore-redis' ? 'REDIS_URL' : 'DATABASE_URL');

@@ -100,3 +100,15 @@ export function assertTrustedIamTarget(connectionString: string, storage: Storag
         );
     }
 }
+
+/**
+ * Call before a tenant's own command (migration, rollback, seed) is run against this
+ * connection in a build. The build starts the Cloud SQL proxy, and may take a backup, with
+ * the platform's account, so in those cases the instance has to belong to the connector.
+ */
+export function assertBuildMayConnect(connectionString: string, storage: StorageConfig, takesBackup = false): void {
+    const usesPlatformLogin = connectionString.includes('enable_iam_auth=true');
+    if (usesPlatformLogin || (takesBackup && connectionString.includes('/cloudsql/'))) {
+        assertTrustedIamTarget(connectionString, storage);
+    }
+}

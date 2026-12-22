@@ -5,6 +5,7 @@ import { getSecretValue } from '@/lib/gcp/secrets';
 import { runRollback } from '@/lib/gcp/migrations';
 import type { StorageConfig } from '@/types';
 import { getProjectById } from '@/lib/db';
+import { assertBuildMayConnect } from '@/lib/gcp/iam-connection';
 
 /**
  * Trigger a migration rollback for a storage connector
@@ -58,6 +59,8 @@ export async function POST(
         if (!connectionString && process.env.MOCK_DB !== 'true') {
             return NextResponse.json({ success: false, error: 'Connection string not configured' }, { status: 400 });
         }
+
+        assertBuildMayConnect(connectionString, storageConfig);
 
         const commitSha = project.latestDeployment?.gitCommitSha || 'main';
         const envKey = storageConfig.envKey || 'DATABASE_URL';

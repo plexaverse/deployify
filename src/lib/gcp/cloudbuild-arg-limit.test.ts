@@ -52,10 +52,8 @@ describe('Cloud Build per-argument limit', () => {
 
         assert.ok(dockerBuild, 'expected a docker build step');
         assert.ok(!dockerBuild.args[1].includes(PEM), 'the value must not be on the command line');
-        assert.ok(dockerBuild.args[1].includes("'--build-arg' 'FIREBASE_PRIVATE_KEY'"),
-            'expected a valueless --build-arg so Docker reads it from the environment');
-        assert.ok((dockerBuild.env || []).includes(`FIREBASE_PRIVATE_KEY=${PEM}`),
-            'the value must be in the step env');
+        assert.deepStrictEqual(dockerBuild.env, ['DFY_KEYS=FIREBASE_PRIVATE_KEY', `V0=${PEM}`],
+            'the value must be in the step env, under a name the tenant does not choose');
     });
 
     test('small runtime env keeps the inline --update-env-vars flag (merge semantics)', () => {
@@ -74,15 +72,15 @@ describe('Cloud Build per-argument limit', () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const deploy = cfg.steps.find((s: any) => s.args?.includes('deploy'));
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const writer = cfg.steps.find((s: any) => s.entrypoint === 'node');
+        const writer = cfg.steps.find((s: any) => s.args?.[1]?.includes('deployify-run-env.json'));
 
         assert.strictEqual(findOverlongStepArg(cfg), null, 'no argument may exceed the limit');
         assert.ok(deploy.args.includes('--env-vars-file'));
         assert.ok(!deploy.args.includes('--update-env-vars'));
         assert.ok(writer, 'expected a step that writes the env file');
-        // Only key NAMES are passed as argv; the values are in the step env.
-        assert.deepStrictEqual(writer.args.slice(2).sort(), Object.keys(runtimeEnvVars).sort());
-        assert.strictEqual(writer.env.length, Object.keys(runtimeEnvVars).length);
+        // Names and values are both data in the step env.
+        assert.strictEqual(writer.args.length, 2);
+        assert.strictEqual(writer.env.length, Object.keys(runtimeEnvVars).length + 1);
         assert.ok(writer.args.every((a: string) => a.length < 500));
 
         // Run the writer for real, as the step would, and read back what it wrote.
@@ -94,7 +92,7 @@ describe('Cloud Build per-argument limit', () => {
             const i = e.indexOf('=');
             return [e.slice(0, i), e.slice(i + 1)];
         }));
-        execFileSync(process.execPath, ['-e', script, ...writer.args.slice(2)], {
+        execFileSync(process.execPath, ['-e', script], {
             env: { ...process.env, ...stepEnv },
         });
         assert.deepStrictEqual(JSON.parse(readFileSync(out, 'utf8')), runtimeEnvVars);

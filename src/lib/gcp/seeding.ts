@@ -1,6 +1,6 @@
 import { config } from '@/lib/config';
 import { getGcpAccessToken } from './auth';
-import { getProxyOrchestrationCommand } from './cloudsql';
+import { tenantCommandStep } from './tenant-step';
 import { gcpPath } from '@/lib/gcp/path';
 
 const CLOUD_BUILD_API = 'https://cloudbuild.googleapis.com/v1';
@@ -32,25 +32,6 @@ export async function runSeed(
 
     const workDir = rootDirectory ? `/workspace/${rootDirectory.replace(/^\/+|\/+$/g, '')}` : '/workspace';
 
-    const cloudSqlMatch = connectionString.match(/\/cloudsql\/([a-z0-9-]+:[a-z0-9-]+:[a-z0-9-]+)/i);
-    const instanceConnectionName = cloudSqlMatch ? cloudSqlMatch[1] : null;
-
-    let finalConnectionString = connectionString;
-    let finalCommand = `npm install && ${command}`;
-
-    if (instanceConnectionName) {
-        const isMysql = connectionString.includes('mysql');
-        // Rewrite connection string to use Unix socket at /workspace for IAM-based connectivity in build environment
-        if (isMysql) {
-            finalConnectionString = connectionString.replace(/host=[^&?]+/, `socket=/workspace/${instanceConnectionName}`);
-        } else {
-            finalConnectionString = connectionString.replace(/host=[^&?]+/, `host=/workspace/${instanceConnectionName}`);
-        }
-
-        finalCommand = `${getProxyOrchestrationCommand(instanceConnectionName)} && ` +
-            `npm install && ${command}`;
-    }
-
     const buildConfig = {
         source: {
             connectedRepository: {
@@ -58,20 +39,7 @@ export async function runSeed(
                 revision: commitSha,
             },
         },
-        steps: [
-            {
-                name: 'node:20',
-                entrypoint: 'sh',
-                dir: workDir,
-                args: [
-                    '-c',
-                    finalCommand
-                ],
-                env: [
-                    `${envKey}=${finalConnectionString}`
-                ]
-            }
-        ],
+        steps: [tenantCommandStep({ command, workDir, envKey, connectionString })],
         tags: ['deployify-seeding', projectId],
     };
 
