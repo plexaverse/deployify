@@ -43,6 +43,9 @@ export async function POST(
             if (!access.allowed) {
                 return NextResponse.json({ success: false, error: access.error }, { status: access.status });
             }
+            if (access.role === 'viewer') {
+                return NextResponse.json({ success: false, error: 'Forbidden: Viewers cannot terminate sessions' }, { status: 403 });
+            }
             storageConfig = access.project?.storageConfigs?.find((s: StorageConfig) => s.id === storageId);
         }
 
@@ -65,6 +68,7 @@ export async function POST(
 
         const dbType = storageConfig.type.includes('postgres') ? 'postgres' : 'mysql';
         await terminateSession(connectionString, dbType, sessionId, {
+            storage: storageConfig,
             ssl: !!storageConfig.ssl,
             iamAuth: connectionString.includes('enable_iam_auth=true')
         });

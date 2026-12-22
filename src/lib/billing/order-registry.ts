@@ -105,13 +105,26 @@ export async function recordBillingOrder(record: BillingOrderRecord): Promise<bo
  *     every order created before the registry existed.
  */
 export async function resolveOrderIntent(orderId: string): Promise<OrderIntent | null> {
+    return (await lookupOrderIntent(orderId)).intent;
+}
+
+/**
+ * As resolveOrderIntent, but says WHY there is no intent. `retryable` means a lookup failed
+ * (Firestore or Razorpay unavailable), so the order may well be valid and asking again later
+ * can succeed. Without it, "we could not check" is indistinguishable from "no such order".
+ */
+export async function lookupOrderIntent(
+    orderId: string
+): Promise<{ intent: OrderIntent | null; retryable: boolean }> {
+    let retryable = false;
+
     try {
         const db = getDb();
         const snap = await db.collection(Collections.BILLING_ORDERS).doc(orderId).get();
         const data = snap.exists ? snap.data() : undefined;
 
         if (data && isTierType(data.tierId) && typeof data.userId === 'string' && data.userId) {
-            return {
+            const intent: OrderIntent = {
                 orderId,
                 userId: data.userId,
                 tierId: data.tierId,
@@ -119,9 +132,11 @@ export async function resolveOrderIntent(orderId: string): Promise<OrderIntent |
                 currency: typeof data.currency === 'string' ? data.currency : 'INR',
                 source: 'registry',
             };
+            return { intent, retryable: false };
         }
     } catch (error) {
         console.error('[Billing] Order registry lookup failed', { orderId, error });
+        retryable = true;
     }
 
     try {
@@ -129,7 +144,7 @@ export async function resolveOrderIntent(orderId: string): Promise<OrderIntent |
         const notes = (order?.notes || {}) as Record<string, string | number | undefined>;
 
         if (isTierType(notes.tierId) && typeof notes.userId === 'string' && notes.userId) {
-            return {
+            const intent: OrderIntent = {
                 orderId,
                 userId: notes.userId,
                 tierId: notes.tierId,
@@ -137,14 +152,18 @@ export async function resolveOrderIntent(orderId: string): Promise<OrderIntent |
                 currency: typeof order.currency === 'string' ? order.currency : 'INR',
                 source: 'razorpay',
             };
+            return { intent, retryable: false };
         }
 
         console.error('[Billing] Razorpay order carries no usable notes', { orderId, notes });
     } catch (error) {
         console.error('[Billing] Razorpay order fetch failed', { orderId, error });
+        // 400/404 is Razorpay saying the order does not exist; anything else is a failure to ask.
+        const status = (error as { statusCode?: number } | null)?.statusCode;
+        if (status !== 400 && status !== 404) retryable = true;
     }
 
-    return null;
+    return { intent: null, retryable };
 }
 
 /**

@@ -20,13 +20,18 @@
  * Adoption is VERIFIED, never guessed. For each unbound connector it derives the candidate
  * name the old code would have used, then asks GCP who owns the resource:
  *   - label matches this project   -> adopt
- *   - no label at all              -> adopt (pre-labelling resource; reported separately)
  *   - label names another project  -> REFUSE, and report it loudly
+ *   - no label could be read       -> REFUSE and list it, unless you approve it by id
  *   - lookup fails / no such API   -> skip
+ *
+ * "No label" includes instances that exist but were never labelled, and names that do not
+ * exist at all. The candidate comes from a display name any tenant can type, so a missing
+ * label is not evidence of ownership: check the instance in the GCP console first.
  *
  * USAGE
  *   npx tsx scripts/backfill-resource-names.ts            # dry run, writes nothing
  *   npx tsx scripts/backfill-resource-names.ts --apply    # writes
+ *   npx tsx scripts/backfill-resource-names.ts --apply --approve=<projectId>/<storageId>,...
  *
  * Run the dry run first and read the CONFLICTS section. A conflict means two connectors
  * point at the same instance, which is exactly the cross-tenant condition the audit found.
@@ -47,6 +52,14 @@ function loadEnv(filePath: string) {
 loadEnv(path.resolve(process.cwd(), '.env.local'));
 
 const APPLY = process.argv.includes('--apply');
+/** Unlabelled connectors a person has checked, as `<projectId>/<storageId>`. */
+const APPROVED = new Set(
+    process.argv
+        .filter((a) => a.startsWith('--approve='))
+        .flatMap((a) => a.slice('--approve='.length).split(','))
+        .map((a) => a.trim())
+        .filter(Boolean)
+);
 
 async function main() {
     const { getDb, Collections } = await import('../src/lib/firebase');
@@ -58,7 +71,8 @@ async function main() {
     const snapshot = await db.collection(Collections.PROJECTS).get();
 
     const adopted: string[] = [];
-    const unlabelled: string[] = [];
+    const approved: string[] = [];
+    const unverified: string[] = [];
     const conflicts: string[] = [];
     const skipped: string[] = [];
     // candidate name -> first project that claimed it, to catch two connectors on one instance
@@ -114,6 +128,11 @@ async function main() {
                 continue;
             }
 
+            if (!owner && !APPROVED.has(`${project.id}/${storage.id}`)) {
+                unverified.push(`${label} -> ${candidate} — no ownership label. To adopt: --approve=${project.id}/${storage.id}`);
+                continue;
+            }
+
             const previous = claimed.get(`${gcpProjectId}:${candidate}`);
             if (previous && previous !== project.id) {
                 conflicts.push(`${label} — resource "${candidate}" already claimed by project ${previous}. NOT adopted.`);
@@ -121,7 +140,7 @@ async function main() {
             }
             claimed.set(`${gcpProjectId}:${candidate}`, project.id);
 
-            (owner ? adopted : unlabelled).push(`${label} -> ${candidate}`);
+            (owner ? adopted : approved).push(`${label} -> ${candidate}`);
             storage.metadata = { ...(storage.metadata || {}), resourceName: candidate };
             changed = true;
         }
@@ -137,12 +156,13 @@ async function main() {
     };
 
     section('ADOPTED — label already matched this project', adopted);
-    section('ADOPTED — no label found (pre-labelling resource)', unlabelled);
+    section('ADOPTED — approved by you with --approve', approved);
+    section('NOT ADOPTED — ownership not proven, check each one in the GCP console', unverified);
     section('CONFLICTS — review these by hand', conflicts);
     section('SKIPPED', skipped);
 
     console.log(
-        `\n${APPLY ? 'Wrote' : 'Would write'} ${adopted.length + unlabelled.length} resourceName value(s).` +
+        `\n${APPLY ? 'Wrote' : 'Would write'} ${adopted.length + approved.length} resourceName value(s).` +
         (conflicts.length ? `\n${conflicts.length} CONFLICT(S) need a human — see above.` : '') +
         (APPLY ? '' : '\nRe-run with --apply to write.')
     );

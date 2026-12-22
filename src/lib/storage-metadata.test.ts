@@ -37,6 +37,16 @@ describe('sanitizeClientMetadata', () => {
         }
     });
 
+    test('keeps every key the dashboard and CLI send', () => {
+        const sent = {
+            secretOnly: true, autoSync: true, region: 'us-central1', tier: 'db-g1-small', memorySizeGb: 2,
+            nodes: 1, processingUnits: 100, highAvailability: true, pitrEnabled: true, deletionProtection: true,
+            supabaseId: 'a', neonProjectId: 'b', groupId: 'c', clusterName: 'd', organization: 'e', database: 'f',
+            organizationId: 'g', providerApiKey: 'h',
+        };
+        assert.deepStrictEqual(sanitizeClientMetadata(sent, 'test'), sent);
+    });
+
     test('passes through null and non-objects unchanged', () => {
         assert.strictEqual(sanitizeClientMetadata(null, 'test'), null);
         assert.strictEqual(sanitizeClientMetadata(undefined, 'test'), undefined);

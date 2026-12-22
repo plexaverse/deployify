@@ -37,6 +37,9 @@ export async function POST(
         } else {
             const access = await checkProjectAccess(session.user.id, id);
             if (!access.allowed) return NextResponse.json({ success: false, error: access.error }, { status: access.status });
+            if (access.role === 'viewer') {
+                return NextResponse.json({ success: false, error: 'Forbidden: Viewers cannot roll back migrations' }, { status: 403 });
+            }
             storageConfig = access.project?.storageConfigs?.find((s: StorageConfig) => s.id === storageId);
         }
 

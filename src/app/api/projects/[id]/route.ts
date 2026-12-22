@@ -123,6 +123,13 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
             );
         }
 
+        if (access.role === 'viewer') {
+            return NextResponse.json(
+                { error: 'Forbidden: Viewers cannot change project settings' },
+                { status: 403, headers: securityHeaders }
+            );
+        }
+
         const { project } = access;
 
         const body = await request.json();

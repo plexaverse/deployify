@@ -27,6 +27,9 @@ export async function POST(
         if (!access.allowed) {
             return NextResponse.json({ success: false, error: access.error }, { status: access.status });
         }
+        if (access.role === 'viewer') {
+            return NextResponse.json({ success: false, error: 'Forbidden: Viewers cannot heal storage' }, { status: 403 });
+        }
 
         const { project } = access;
         const storage = project.storageConfigs?.find((s: StorageConfig) => s.id === storageId);
@@ -53,7 +56,7 @@ export async function POST(
             connectionString,
             dbType as 'postgres' | 'mysql',
             clientAddress,
-            { ssl: !!storage.ssl }
+            { storage, ssl: !!storage.ssl }
         );
 
         await logAuditEvent(

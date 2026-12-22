@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireManagedResourceName } from '@/lib/gcp/resource-ownership';
+import { resolveManagedResourceName } from '@/lib/gcp/resource-ownership';
 import { getSession } from '@/lib/auth';
 import { checkProjectAccess } from '@/middleware/rbac';
 import { getLongRunningQueries } from '@/lib/gcp/monitoring';
@@ -35,7 +35,12 @@ export async function GET(
             });
         }
 
-        const resourceName = requireManagedResourceName(storage);
+        // Bring-your-own databases have no provisioned instance to inspect.
+        const resourceName = resolveManagedResourceName(storage);
+        if (!resourceName) {
+            return NextResponse.json({ success: true, queries: [] });
+        }
+
 
 
         const queries = await getLongRunningQueries(resourceName);

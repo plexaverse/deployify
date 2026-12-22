@@ -61,8 +61,8 @@ export async function GET(
         // connectors refuse every infrastructure operation (replica, migrate-region, export,
         // metrics, delete). Sync is the natural reconcile point: resolve the candidate name
         // and ask GCP who owns it. Adoption succeeds only if the live resource carries this
-        // project's deployify-project-id label, or no label at all. A label naming another
-        // project is refused. STORAGE_ADOPTION_ENABLED=false disables this.
+        // project's deployify-project-id label; an unlabelled one is refused, because the
+        // candidate is a display name anyone can type. STORAGE_ADOPTION_ENABLED=false disables this.
         if (!resolveManagedResourceName(storage)) {
             try {
                 const adopted = await adoptResourceNameFromGcp(project, storage);
@@ -261,7 +261,7 @@ export async function GET(
                         const connStr = storage.connectionStringSecretId ? await getSecretValue(storage.connectionStringSecretId) : '';
                         if (connStr) {
                             const dbType = (storage.type.includes('postgres') || storage.type === 'alloydb' || storage.type === 'supabase' || storage.type === 'neon') ? 'postgres' : 'mysql';
-                            const sessions = await getActiveSessions(connStr, dbType as 'postgres' | 'mysql', { ssl: !!storage.ssl });
+                            const sessions = await getActiveSessions(connStr, dbType as 'postgres' | 'mysql', { storage, ssl: !!storage.ssl });
                             const leakReport = detectConnectionLeaks(sessions);
 
                             storage.metadata = {
@@ -512,7 +512,7 @@ export async function GET(
                         const connStr = storage.connectionStringSecretId ? await getSecretValue(storage.connectionStringSecretId) : '';
                         if (connStr) {
                             const dbType = (storage.type.includes('postgres') || storage.type === 'alloydb' || storage.type === 'supabase' || storage.type === 'neon') ? 'postgres' : 'mysql';
-                            const sessions = await getActiveSessions(connStr, dbType as 'postgres' | 'mysql', { ssl: !!storage.ssl });
+                            const sessions = await getActiveSessions(connStr, dbType as 'postgres' | 'mysql', { storage, ssl: !!storage.ssl });
 
                             // Fetch latest metrics for saturation (already computed in step 1 below, but we need it here for the 24h scan)
                             const resourceName = requireManagedResourceName(storage);

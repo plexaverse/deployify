@@ -1,4 +1,6 @@
 import { getGcpAccessToken } from './auth';
+import type { StorageConfig } from '@/types';
+import { assertTrustedIamTarget, parseIamConnectionString } from './iam-connection';
 import { config } from '@/lib/config';
 import type { Backup } from '@/types';
 import { Client as PgClient } from 'pg';
@@ -901,9 +903,11 @@ export async function getActiveSessions(
     connectionString: string,
     dbType: 'postgres' | 'mysql',
     options: {
+        /** Whose connection this is; decides whether the platform token may be used for it. */
+        storage: StorageConfig;
         ssl?: boolean;
         iamAuth?: boolean;
-    } = {}
+    }
 ): Promise<DatabaseSession[]> {
     if (process.env.MOCK_DB === 'true') {
         return [
@@ -918,8 +922,10 @@ export async function getActiveSessions(
     const isIamAuth = options.iamAuth || connectionString.includes('enable_iam_auth=true');
 
     if (isIamAuth) {
+        // Outside the try: its catch falls back to the raw string and would hide the refusal.
+        assertTrustedIamTarget(connectionString, options.storage);
         try {
-            const url = new URL(connectionString);
+            const url = parseIamConnectionString(connectionString);
             const accessToken = await getGcpAccessToken();
             const socketPath = url.searchParams.get('host');
 
@@ -1032,9 +1038,11 @@ export async function terminateSession(
     dbType: 'postgres' | 'mysql',
     sessionId: string,
     options: {
+        /** Whose connection this is; decides whether the platform token may be used for it. */
+        storage: StorageConfig;
         ssl?: boolean;
         iamAuth?: boolean;
-    } = {}
+    }
 ): Promise<boolean> {
     if (process.env.MOCK_DB === 'true') {
         console.log(`[CloudSQL] MOCK: Terminating session ${sessionId} on ${dbType}`);
@@ -1046,8 +1054,10 @@ export async function terminateSession(
     const isIamAuth = options.iamAuth || connectionString.includes('enable_iam_auth=true');
 
     if (isIamAuth) {
+        // Outside the try: its catch falls back to the raw string and would hide the refusal.
+        assertTrustedIamTarget(connectionString, options.storage);
         try {
-            const url = new URL(connectionString);
+            const url = parseIamConnectionString(connectionString);
             const accessToken = await getGcpAccessToken();
             const socketPath = url.searchParams.get('host');
 
@@ -1109,11 +1119,13 @@ export async function terminateSession(
 export async function terminateIdleSessions(
     connectionString: string,
     dbType: 'postgres' | 'mysql',
-    clientAddress?: string,
+    clientAddress: string | undefined,
     options: {
+        /** Whose connection this is; decides whether the platform token may be used for it. */
+        storage: StorageConfig;
         ssl?: boolean;
         iamAuth?: boolean;
-    } = {}
+    }
 ): Promise<{ terminatedCount: number }> {
     if (process.env.MOCK_DB === 'true') {
         console.log(`[CloudSQL] MOCK: Terminating idle sessions from ${clientAddress || 'all clients'} on ${dbType}`);

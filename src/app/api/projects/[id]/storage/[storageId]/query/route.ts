@@ -4,6 +4,7 @@ import { getSession } from '@/lib/auth';
 import { checkProjectAccess } from '@/middleware/rbac';
 import { getSecretValue } from '@/lib/gcp/secrets';
 import { getGcpAccessToken } from '@/lib/gcp/auth';
+import { assertTrustedIamTarget, parseIamConnectionString } from '@/lib/gcp/iam-connection';
 import { getDb, getNamedDb, Collections } from '@/lib/firebase';
 import { config } from '@/lib/config';
 import { selectReplica, type ReplicaMetadata } from '@/lib/db';
@@ -524,8 +525,10 @@ export async function POST(
                     // Determine SQL connection configuration (Handle IAM Auth)
                     let sqlConfig: string | Record<string, unknown> = connectionString;
                     if (isIamAuth && process.env.MOCK_DB !== 'true') {
+                        // Outside the try: its catch falls back to the raw string and would hide the refusal.
+                        assertTrustedIamTarget(connectionString, storageConfig);
                         try {
-                            const url = new URL(connectionString);
+                            const url = parseIamConnectionString(connectionString);
                             const accessToken = await getGcpAccessToken();
                             const socketPath = url.searchParams.get('host');
 

@@ -53,7 +53,7 @@ export async function POST(req: Request) {
                     const { updateUser } = await import('@/lib/db');
                     const {
                         claimOrderPayment, getVerifyTierMode, isPaymentFulfilled, markOrderFulfilled,
-                        resolveOrderIntent
+                        lookupOrderIntent
                     } = await import('@/lib/billing/order-registry');
 
                     // Razorpay redelivers payment.captured on retry. Without the shared
@@ -68,12 +68,17 @@ export async function POST(req: Request) {
                     let grantUserId = userId;
 
                     if (ledgerOn) {
-                        const intent = await resolveOrderIntent(orderId);
+                        const { intent, retryable } = await lookupOrderIntent(orderId);
 
                         if (!intent) {
                             console.error('[Billing Webhook] No server-side intent for order', {
                                 orderId, mode, claimedTier: claimedTierId
                             });
+                            if (mode === 'enforce' && retryable) {
+                                // The customer has paid and we could not look the order up. A 200
+                                // would end Razorpay's retries and lose the upgrade for good.
+                                return NextResponse.json({ error: 'Order lookup unavailable' }, { status: 503 });
+                            }
                             if (mode === 'enforce') {
                                 // Fail closed on the grant, but still 200 so Razorpay stops retrying.
                                 break;

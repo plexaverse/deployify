@@ -25,6 +25,9 @@ export async function POST(
         if (!access.allowed) {
             return NextResponse.json({ error: access.error }, { status: access.status });
         }
+        if (access.role === 'viewer') {
+            return NextResponse.json({ error: 'Forbidden: Viewers cannot change alert settings' }, { status: 403 });
+        }
 
         const storageConfigs = access.project?.storageConfigs || [];
         const index = storageConfigs.findIndex((s: StorageConfig) => s.id === storageId);

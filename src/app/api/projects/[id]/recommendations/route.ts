@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireManagedResourceName } from '@/lib/gcp/resource-ownership';
+import { resolveManagedResourceName } from '@/lib/gcp/resource-ownership';
 import { getSession } from '@/lib/auth';
 import { checkProjectAccess } from '@/middleware/rbac';
 import { getCloudSqlHistoricalMetrics, getScalingRecommendations } from '@/lib/gcp/monitoring';
@@ -29,7 +29,9 @@ export async function GET(
         const storageConfigs = project.storageConfigs || [];
         for (const storage of storageConfigs) {
             if (storage.metadata?.provisioned && storage.type.includes('cloud-sql')) {
-                const resourceName = requireManagedResourceName(storage);
+                // One connector without a bound resource must not hide the others' advice.
+                const resourceName = resolveManagedResourceName(storage);
+                if (!resourceName) continue;
 
                 // Fetch last 7 days of metrics
                 const historicalMetrics = await getCloudSqlHistoricalMetrics(resourceName, 7);

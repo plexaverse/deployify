@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { checkProjectAccess } from '@/middleware/rbac';
 import { updateProject } from '@/lib/db';
+import { isExternalReplica } from '@/lib/gcp/resource-ownership';
 import { promoteReplica } from '@/lib/gcp/cloudsql';
 import { logAuditEvent } from '@/lib/audit';
 import { securityHeaders } from '@/lib/security';
@@ -39,11 +40,18 @@ export async function POST(
             return NextResponse.json({ success: false, error: 'Storage connector not found' }, { status: 404 });
         }
 
-        const replicas = (storage.metadata?.replicas as Array<{ id: string, name: string, status: string }>) || [];
+        const replicas = (storage.metadata?.replicas as Array<{ id: string, name: string, status: string, connectionString?: string }>) || [];
         const replica = replicas.find(r => r.id === replicaId);
 
         if (!replica) {
             return NextResponse.json({ success: false, error: 'Replica not found' }, { status: 404 });
+        }
+
+        if (isExternalReplica(storage.type, replica)) {
+            return NextResponse.json({
+                success: false,
+                error: 'External replicas must be promoted with their own provider'
+            }, { status: 400 });
         }
 
         const operationName = await promoteReplica(replica.name);

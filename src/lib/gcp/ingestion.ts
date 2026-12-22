@@ -3,6 +3,9 @@ import { config } from '@/lib/config';
 import { updateProject, getProjectById, listProjectsByTeam, listProjectsByUser } from '@/lib/db';
 import type { StorageConfig, Project } from '@/types';
 
+/** Letters, digits, `_`, `-` and `.`; no shell metacharacters, and no leading `-` or `.`. */
+const DATABASE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}$/;
+
 export interface IngestionResult {
     success: boolean;
     message: string;
@@ -262,6 +265,12 @@ export async function ingestExternalToNative(
 
         if (dbsToIngest.length === 0) dbsToIngest = ['app'];
 
+        // These names are interpolated into a shell script that runs in Cloud Build.
+        const badName = dbsToIngest.find(db => typeof db !== 'string' || !DATABASE_NAME.test(db));
+        if (badName !== undefined) {
+            throw new Error(`Invalid database name: ${String(badName).slice(0, 64)}`);
+        }
+
         // 1. Provision Cloud SQL
         const { operationName } = await createInstance(
             targetInstanceName,
@@ -326,7 +335,9 @@ export async function ingestExternalToNative(
                 ...newStorage.metadata,
                 pendingImports,
                 currentImportIndex: 0,
-                baseIngestionUri: storageUri,
+                // Sync deletes everything under this URI once the import finishes, so it is
+                // only recorded for a dump we made. A dump the user supplied is theirs.
+                ...(options.storageUri ? {} : { baseIngestionUri: storageUri }),
                 dumpBuildId
             };
             await updateProject(projectId, { storageConfigs: updatedConfigs.map(s => s.id === targetStorageId ? newStorage : s) });

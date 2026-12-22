@@ -4,6 +4,7 @@ import {
     checkRateLimit,
     classifyRoute,
     evaluateApiRateLimit,
+    evaluateProxyRateLimit,
     getRateLimitMode,
     getRateLimitScope,
     getTrustedProxyHops,
@@ -14,6 +15,8 @@ import {
 } from './rate-limit';
 
 const ENV_KEYS = [
+    'PROXY_RATE_LIMIT_REQUESTS',
+    'PROXY_RATE_LIMIT_MODE',
     'RATE_LIMIT_MODE',
     'RATE_LIMIT_SCOPE',
     'TRUSTED_PROXY_HOPS',
@@ -235,6 +238,32 @@ describe('rate limiting', () => {
             for (let i = 0; i < 100; i++) hit(a, '203.0.113.9');
             assert.strictEqual(hit(a, '203.0.113.9').allowed, false);
             assert.strictEqual(hit(b, '203.0.113.9').allowed, true);
+        });
+    });
+
+    describe('tenant site traffic', () => {
+        const hit = (ip = '203.0.113.7') => evaluateProxyRateLimit({ xForwardedFor: ip, xRealIp: null });
+        const firstBlocked = (max: number) => {
+            for (let i = 1; i <= max; i++) if (!hit().allowed) return i;
+            return null;
+        };
+
+        test('allows 600 a minute by default, not the API limit of 100', () => {
+            assert.strictEqual(firstBlocked(700), 601);
+            assert.strictEqual(hit('203.0.113.8').allowed, true, 'other visitors are unaffected');
+        });
+
+        test('honours PROXY_RATE_LIMIT_REQUESTS and PROXY_RATE_LIMIT_MODE=off', () => {
+            process.env.PROXY_RATE_LIMIT_REQUESTS = '5';
+            assert.strictEqual(firstBlocked(10), 6);
+            process.env.PROXY_RATE_LIMIT_MODE = 'off';
+            assert.strictEqual(hit().allowed, true);
+        });
+
+        test('does not eat into the API budget of the same visitor', () => {
+            for (let i = 0; i < 600; i++) hit();
+            const api = evaluateApiRateLimit({ pathname: '/api/projects', xForwardedFor: '203.0.113.7', xRealIp: null });
+            assert.strictEqual(api.allowed, true);
         });
     });
 

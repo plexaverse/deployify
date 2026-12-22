@@ -68,3 +68,53 @@ export function buildProxyRequestHeaders(inbound: Headers): Headers {
 
     return headers;
 }
+
+/**
+ * Applied to tenant content requested on Deployify's own origin
+ * (`<dashboard>/api/v1/proxy/<slug>/...`) instead of through its subdomain.
+ *
+ * Without it, a tenant's HTML would run with the dashboard's origin and could call every
+ * dashboard API as whoever opened the link. Omitting `allow-same-origin` gives the page an
+ * opaque origin: it still renders and runs, but cannot act as the signed-in user.
+ */
+export const TENANT_SANDBOX_CSP = 'sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads';
+
+function hostnameOf(host: string | null | undefined): string {
+    return (host || '').trim().toLowerCase().replace(/:\d+$/, '');
+}
+
+/**
+ * True when the request reached the proxy through the tenant's own `<slug>.` hostname, which
+ * is what the rewrite in src/proxy.ts produces. Anything else is a direct hit on the route.
+ */
+export function isServedOnTenantOrigin(host: string | null | undefined, slug: string, dashboardHost: string): boolean {
+    const hostname = hostnameOf(host);
+    const base = hostnameOf(dashboardHost);
+    if (!hostname || hostname === base || hostname === `www.${base}`) return false;
+    return hostname.startsWith(`${slug.toLowerCase()}.`);
+}
+
+/**
+ * Make one upstream `Set-Cookie` safe to pass on, or return null to drop it.
+ *
+ * - Deployify's own cookie names are dropped, so a tenant cannot plant a session.
+ * - A `Domain` covering the dashboard is removed. The cookie then stays on the tenant's own
+ *   host, where it works as before, instead of reaching the dashboard and other tenants.
+ */
+export function sanitizeTenantSetCookie(setCookie: string, dashboardHost: string): string | null {
+    const [pair, ...attributes] = setCookie.split(';');
+    const name = pair.split('=')[0].trim().toLowerCase();
+    if (!name || PLATFORM_COOKIE_NAMES.some((platform) => platform.toLowerCase() === name)) {
+        return null;
+    }
+
+    const base = hostnameOf(dashboardHost);
+    const kept = attributes.filter((attribute) => {
+        const [key, value = ''] = attribute.split('=');
+        if (key.trim().toLowerCase() !== 'domain') return true;
+        const domain = value.trim().toLowerCase().replace(/^\./, '');
+        return domain !== base && !base.endsWith(`.${domain}`);
+    });
+
+    return [pair, ...kept].join(';');
+}

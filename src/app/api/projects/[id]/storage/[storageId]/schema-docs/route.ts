@@ -58,6 +58,15 @@ export async function POST(
         if (!access.allowed) {
             return NextResponse.json({ error: access.error }, { status: access.status });
         }
+        if (access.role === 'viewer') {
+            return NextResponse.json({ error: 'Forbidden: Viewers cannot edit schema documentation' }, { status: 403 });
+        }
+
+        // The document id is derived from storageId alone, so an id from another project
+        // would overwrite that project's documentation.
+        if (!access.project.storageConfigs?.some((s) => s.id === storageId)) {
+            return NextResponse.json({ error: 'Storage connector not found' }, { status: 404 });
+        }
 
         const body = await request.json();
         const { entity, description, type } = body; // type: 'table' | 'column'

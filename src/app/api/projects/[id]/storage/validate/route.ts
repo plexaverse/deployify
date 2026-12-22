@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
+import { checkProjectAccess } from '@/middleware/rbac';
+import { sanitizeClientMetadata } from '@/lib/storage-metadata';
 import { validateConnection } from '@/lib/gcp/storage-validator';
 import type { StorageType } from '@/types';
 
@@ -20,8 +22,14 @@ export async function POST(
         }
 
         const { id: projectId } = await params;
+        const access = await checkProjectAccess(session.user.id, projectId);
+        if (!access.allowed) {
+            return NextResponse.json({ error: access.error }, { status: access.status });
+        }
+
         const body = await request.json();
-        const { type, connectionString, metadata } = body;
+        const { type, connectionString } = body;
+        const metadata = sanitizeClientMetadata(body.metadata, `validate project ${projectId}`);
 
         if (!type || (!connectionString && type !== 'firestore')) {
             return NextResponse.json({ error: 'Type and connection string are required' }, { status: 400 });

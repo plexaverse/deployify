@@ -70,6 +70,32 @@ describe('resolveOwnedResourceNames', () => {
     });
 });
 
+describe('names that must not add up to ownership of a Cloud SQL instance', () => {
+    const owns = (partial: Partial<StorageConfig>) =>
+        resolveOwnedResourceNames(makeProject({ storageConfigs: [makeStorage(partial)] }), 'cloud-sql').has('victim-prod-db');
+
+    it('the same name in a different GCP service', () => {
+        assert.ok(!owns({ type: 'bigquery', metadata: { resourceName: 'victim-prod-db' } }));
+        assert.ok(!owns({ type: 'firestore', metadata: { resourceName: 'victim-prod-db' } }));
+        assert.ok(owns({ type: 'cloud-sql-mysql', metadata: { resourceName: 'victim-prod-db' } }));
+    });
+
+    it('a neon or supabase display-name slug', () => {
+        assert.ok(!owns({ type: 'neon', metadata: { resourceName: 'victim-prod-db' } }));
+        assert.ok(!owns({ type: 'supabase', metadata: { resourceName: 'victim-prod-db' } }));
+    });
+
+    it('an external replica the user named', () => {
+        const replicas = [{ id: 'r', name: 'Victim Prod DB', connectionString: 'postgresql://x' }];
+        assert.ok(!owns({ type: 'neon', metadata: { resourceName: 'x', replicas } }));
+        assert.ok(!owns({ type: 'cloud-sql-postgres', metadata: { resourceName: 'x', replicas } }));
+    });
+
+    it('an owned prefix plus a made-up region', () => {
+        assert.ok(!owns({ metadata: { resourceName: 'victim', region: 'prod-db' } }));
+    });
+});
+
 describe('checkResourceOwnership', () => {
     beforeEach(() => {
         delete process.env.MOCK_DB;

@@ -45,7 +45,7 @@ export async function GET(
             return NextResponse.json({ success: false, error: 'Backups are only supported for Cloud SQL instances' }, { status: 400 });
         }
 
-        const instanceName = ((storageConfig.metadata?.instanceName as string) || requireManagedResourceName(storageConfig));
+        const instanceName = requireManagedResourceName(storageConfig);
         const backups = await listBackups(instanceName);
 
         return NextResponse.json({ success: true, backups });
@@ -83,6 +83,9 @@ export async function POST(
         } else {
             const access = await checkProjectAccess(session.user.id, id);
             if (!access.allowed) return NextResponse.json({ success: false, error: access.error }, { status: access.status });
+            if (access.role === 'viewer') {
+                return NextResponse.json({ success: false, error: 'Forbidden: Viewers cannot create backups' }, { status: 403 });
+            }
             storageConfig = access.project?.storageConfigs?.find((s: StorageConfig) => s.id === storageId);
         }
 
@@ -118,6 +121,9 @@ export async function PATCH(
 
         const access = await checkProjectAccess(session.user.id, id);
         if (!access.allowed) return NextResponse.json({ success: false, error: access.error }, { status: access.status });
+        if (access.role === 'viewer') {
+            return NextResponse.json({ success: false, error: 'Forbidden: Viewers cannot change backup settings' }, { status: 403 });
+        }
 
         const storageConfigs = access.project?.storageConfigs || [];
         const index = storageConfigs.findIndex((s: StorageConfig) => s.id === storageId);

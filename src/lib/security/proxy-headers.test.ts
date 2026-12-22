@@ -1,6 +1,11 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert';
-import { stripPlatformCookies, buildProxyRequestHeaders } from './proxy-headers';
+import {
+    stripPlatformCookies,
+    buildProxyRequestHeaders,
+    isServedOnTenantOrigin,
+    sanitizeTenantSetCookie,
+} from './proxy-headers';
 
 describe('stripPlatformCookies', () => {
     test('removes the session cookie', () => {
@@ -55,5 +60,37 @@ describe('buildProxyRequestHeaders', () => {
     test('preserves Authorization for tenant apps', () => {
         const inbound = new Headers({ authorization: 'Bearer tenant-token' });
         assert.strictEqual(buildProxyRequestHeaders(inbound).get('authorization'), 'Bearer tenant-token');
+    });
+});
+
+describe('isServedOnTenantOrigin', () => {
+    test('is true only on the tenant own subdomain', () => {
+        assert.ok(isServedOnTenantOrigin('shop.deployify.io', 'shop', 'deployify.io'));
+        assert.ok(isServedOnTenantOrigin('shop.localhost:3000', 'shop', 'localhost:3000'));
+    });
+
+    test('is false on the dashboard, even for a slug that matches its hostname', () => {
+        assert.ok(!isServedOnTenantOrigin('deployify.io', 'shop', 'deployify.io'));
+        assert.ok(!isServedOnTenantOrigin('www.deployify.io', 'www', 'deployify.io'));
+        assert.ok(!isServedOnTenantOrigin('app.deployify.io', 'app', 'app.deployify.io'));
+        assert.ok(!isServedOnTenantOrigin('other.deployify.io', 'shop', 'deployify.io'));
+        assert.ok(!isServedOnTenantOrigin(null, 'shop', 'deployify.io'));
+    });
+});
+
+describe('sanitizeTenantSetCookie', () => {
+    const clean = (cookie: string) => sanitizeTenantSetCookie(cookie, 'app.deployify.io');
+
+    test('leaves ordinary tenant cookies untouched', () => {
+        const cookie = 'sid=abc; Path=/; HttpOnly; Secure; SameSite=Lax; Expires=Wed, 21 Oct 2027 07:28:00 GMT';
+        assert.strictEqual(clean(cookie), cookie);
+        assert.strictEqual(clean('sid=1; Domain=shop.app.deployify.io'), 'sid=1; Domain=shop.app.deployify.io');
+        assert.strictEqual(clean('sid=1; Domain=.customer.com'), 'sid=1; Domain=.customer.com');
+    });
+
+    test('keeps cookies off the dashboard and other tenants', () => {
+        assert.strictEqual(clean('sid=1; Domain=.app.deployify.io; Path=/'), 'sid=1; Path=/');
+        assert.strictEqual(clean('sid=1; domain=deployify.io; Path=/'), 'sid=1; Path=/');
+        assert.strictEqual(clean('deployify_session=forged; Path=/'), null);
     });
 });

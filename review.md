@@ -9,6 +9,10 @@ mine that turned out to be dead code.
 **Branch:** `main` · **Base:** `c764769^` (= `1069830`) · **Head:** `2630a4f`
 **8 commits · 50 source files · +1198 / −117** (plus dependency and lockfile churn)
 
+> **Corrected 2026-12-22.** A second pass over the code found that some claims below were
+> wrong. They are fixed in place and marked *Corrected*. The new findings are in §12: read
+> that first, because 12.1 was exploitable in production.
+
 ## Tree health
 
 | Check | Before | After |
@@ -135,11 +139,14 @@ Backward compatible otherwise: the write path has recorded `projectId` since #49
 **Was:** removing the display-name fallback left adopted/legacy connectors refusing every
 infrastructure operation.
 **Now:** `tryAdoptResourceName()` resolves the candidate and **asks GCP who owns it**.
-Adoption succeeds only if the live resource carries this project's label, or no label at
-all. A label naming another project is refused; a failed lookup fails closed. Wired into
-the sync route, audited as `storage.resource_adopted`.
-**Verify:** 7 tests in `src/lib/gcp/resource-adoption.test.ts` — the important one is
-"REFUSES a resource labelled for another project".
+Adoption succeeds only if the live resource carries this project's label. Wired into the
+sync route, audited as `storage.resource_adopted`.
+**Corrected 2026-12-22:** the first version also adopted resources with *no* label and
+called that safe. It was not: the candidate name is a display name anyone can type, so a
+tenant could adopt another tenant's unlabelled database. Unlabelled is now refused.
+**Check:** look in the audit log for `storage.resource_adopted` entries written before this
+fix, and confirm each one belongs to the project that adopted it.
+**Verify:** `src/lib/gcp/resource-adoption.test.ts`.
 
 ---
 
@@ -156,6 +163,12 @@ was never sufficient.
 | env vars DELETE | the only handler in the route without a gate | viewer refused |
 | remediation (per-connector + bulk) | see below | split by risk |
 
+**Corrected 2026-12-22:** this table was not the whole list. Another 15 or so handlers were
+still open to viewers (backup create/restore, branch, region migration, migrations and
+rollback, schema sync, optimisation apply, session terminate, heal, alerts, project settings,
+Cloud Armor). They are gated now, and `src/app/api/projects/role-gates.test.ts` fails if a
+new mutating route forgets.
+
 **Remediation gating is deliberately not blanket.** An earlier blanket owner/admin gate
 locked out `member` — the **default invite role** — even for risks that only flip a
 Firestore field, while the UI still rendered the FIX button. Now: viewers always refused;
@@ -164,7 +177,8 @@ shared cloud state.
 **⚠️ Check:** `grep -n -A14 "PRIVILEGED_REMEDIATION_RISKS" src/lib/gcp/remediation-utils.ts`
 — confirm the split matches your intent.
 **Note:** the dashboards **GET** deliberately has no viewer gate (reading is what a viewer
-is for). I added one by mistake and removed it; worth confirming it's absent.
+is for). *Corrected 2026-12-22:* the list route still had the guard on GET and none on POST.
+Both are fixed and tested.
 
 ---
 
@@ -205,8 +219,10 @@ Three tests asserted the old revoke-by-default behaviour and now pin the safer s
 | `webhooks-billing-8` | provider API key secret never deleted with the connector | both secrets cleaned up |
 | `ops-config-supply-8` | 6 unused prod deps carrying most advisories | removed |
 
-**⚠️ 5.1 — the proxy rate limit is the change most likely to affect real users.** A busy
-tenant site behind one NAT could hit 600/min. Watch for 429s after deploy; raise
+**⚠️ 5.1 — the proxy rate limit is the change most likely to affect real users.**
+*Corrected 2026-12-22:* until now the real limit was **100/min**, not 600: the code reported
+600 in the header but enforced the API limit, and ignored `PROXY_RATE_LIMIT_REQUESTS`. It is
+600 now. A busy tenant site behind one NAT could still hit that. Watch for 429s after deploy; raise
 `PROXY_RATE_LIMIT_REQUESTS` or set `PROXY_RATE_LIMIT_MODE=off` if so.
 
 **⚠️ 5.2 — removed dependencies:** `lighthouse`, `crypto-js`, `jsonwebtoken`, `next-auth`,
@@ -318,6 +334,7 @@ All default to the safe/compatible value — **nothing here is required for the 
 | `SESSION_REVOCATION_ENABLED` | on | `false` disables revocation checks |
 | `REVOCATION_CACHE_TTL_MS` | `60000` | revocation lookup cache |
 | `STORAGE_ADOPTION_ENABLED` | on | `false` disables verified adoption |
+| `IAM_DB_TRUSTED_HOSTS` | empty | extra hosts the platform token may be sent to for IAM database login (§12.1) |
 | `GCP_DISCOVERY_SCOPE` | scoped | `all` restores unscoped listing |
 | `GCP_BYO_PROJECT_BLANKET_OWNERSHIP` | off | `true` restores the old whole-project grant |
 | `CLOUD_RUN_SERVICE_CLAIM_MODE` | `enforce` | `monitor` / `off` |
@@ -376,7 +393,12 @@ only heals one connector at a time, as tenants happen to click Sync.
 ```bash
 npx tsx scripts/backfill-resource-names.ts            # dry run, writes nothing
 npx tsx scripts/backfill-resource-names.ts --apply    # writes
+# after checking an unlabelled instance in the GCP console:
+npx tsx scripts/backfill-resource-names.ts --apply --approve=<projectId>/<storageId>
 ```
+
+**If you already ran `--apply` with the old script**, it adopted unlabelled resources on the
+display name alone. Check those adoptions by hand.
 
 **Read the dry run before applying.** Adoption is verified against the live GCP ownership
 label, never guessed:
@@ -384,7 +406,7 @@ label, never guessed:
 | Case | Action |
 |---|---|
 | label matches this project | adopt |
-| no label at all (pre-labelling resource) | adopt, reported separately |
+| no label could be read | **REFUSE** + list, unless you approve it (*corrected 2026-12-22*) |
 | label names a **different** project | **REFUSE** + report |
 | two connectors resolve to one resource | **REFUSE** + report |
 
@@ -425,3 +447,63 @@ expected, but confirm none of your tenants are affected.
 the fixes the earlier review rounds tore apart. Green checks did not catch a guard reading
 a field that never existed. Where I've marked ⚠️ or 🚨 above, those are the places my own
 reasoning could be wrong and a second pair of eyes matters most.
+
+---
+
+# 12 · Second pass, 2026-12-22
+
+Reviewed by hand, no agents. The serious findings were reproduced by running the code first,
+and each fix has a regression test unless noted.
+
+### 12.1 🚨 The platform's GCP access token could be read by a tenant
+A connector whose connection string had `enable_iam_auth=true` and the tenant's own host was
+sent the platform service account's live token as the database password. Clicking Sync was
+enough. Reproduced with a fake Postgres server, which received the token.
+**Now:** the token goes only to a Cloud SQL socket, and in our own GCP project only to the
+instance that connector was provisioned with.
+**Check:** any connector with `enable_iam_auth=true` and a host other than `/cloudsql/...`.
+**Verify:** `src/lib/gcp/iam-connection.test.ts`
+
+### 12.2 🚨 Five ways to claim another tenant's Cloud SQL instance
+Client-settable metadata keys, an external replica's typed name, a made-up region suffix, the
+same name in another GCP service, and a neon/supabase display name all counted as ownership.
+Deleting an external replica could delete a real instance with that name.
+**Verify:** `resource-ownership.test.ts`, `storage-metadata.test.ts`, `projects/storage-routes.test.ts`
+
+### 12.3 Closing a PR could drop a real database
+With a branch template that has no `{identifier}`, cleanup dropped the permanent database.
+Now only a name carrying that PR's own `pr<number>` is dropped. Redis and MongoDB passwords
+are no longer logged there.
+**Verify:** `src/lib/branch-cleanup.test.ts`
+
+### 12.4 Shell injection and data loss in ingestion
+Database names went unescaped into a Cloud Build shell script. A dump supplied by the user was
+deleted after import.
+**Verify:** `ingestion.test.ts` covers the names. The dump deletion has no test of its own.
+
+### 12.5 Tenant sites
+- Only the last `Set-Cookie` was forwarded, which broke logins that set several.
+- A tenant could plant a `deployify_session` cookie, or one scoped to the parent domain.
+- `/api/v1/proxy/<slug>` on the dashboard's own host ran tenant HTML with dashboard access. It
+  is now sandboxed.
+
+**Verify:** `src/app/api/routes-regression.test.ts`. Also run end to end on the production build.
+
+### 12.6 Smaller fixes
+- Billing webhook: a failed order lookup returns 503 so Razorpay retries. It used to return
+  200, and the paid upgrade was lost.
+- `BLOCK_IP` accepts one public address only, and Cloud Armor failures are no longer silent.
+- Migration status could read another project's build.
+- One broken connector no longer stops the optimise cron for everyone. *No test.*
+- Editing a provisioned connector that has no bound resource no longer returns 500.
+
+### 12.7 Still open — needs a decision, not a patch
+- **Shared service account.** Tenant services, builds and migrations all run as one platform
+  account. 12.1 and 12.2 close the known paths; per-tenant accounts are the real fix.
+- **Redirect logins on `<slug>.` sites.** The proxy follows redirects itself, so a cookie set on
+  a 302 is lost and the browser URL does not change. This is older than this work. Passing
+  redirects through would fix it, but changes behaviour for every tenant site.
+- **Firestore branch names** default to `db-pr12`, which collides between tenants.
+- **Clone with data** keeps the source's resource name, so the import targets the source.
+- **`default-waf-policy` is shared**, so one tenant's IP block applies to all.
+- **Connection checks** will open a TCP connection to any host and port, including internal ones.

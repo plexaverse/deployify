@@ -36,7 +36,7 @@ describe('Migrations Logic', () => {
         assert.ok(operationName.includes(`migrate-${projectId}`));
 
         // Initial status should be QUEUED (elapsed < 5s)
-        const status1 = await getMigrationStatus(operationName);
+        const status1 = await getMigrationStatus(operationName, projectId);
         assert.strictEqual(status1.status, 'QUEUED');
         assert.ok(status1.logs?.includes('Build queued'));
 
@@ -44,13 +44,13 @@ describe('Migrations Logic', () => {
         const id = operationName.split('/').pop() || '';
         (global as { mockMigrations?: Record<string, number> }).mockMigrations![id] -= 6000;
 
-        const status2 = await getMigrationStatus(operationName);
+        const status2 = await getMigrationStatus(operationName, projectId);
         assert.strictEqual(status2.status, 'WORKING');
         assert.ok(status2.logs?.includes('npm install'));
 
         (global as { mockMigrations?: Record<string, number> }).mockMigrations![id] -= 10000;
 
-        const status3 = await getMigrationStatus(operationName);
+        const status3 = await getMigrationStatus(operationName, projectId);
         assert.strictEqual(status3.status, 'SUCCESS');
         assert.ok(status3.logs?.includes('Migration applied successfully'));
     });

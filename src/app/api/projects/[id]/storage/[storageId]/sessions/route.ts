@@ -59,6 +59,7 @@ export async function GET(
 
         const dbType = storageConfig.type.includes('postgres') ? 'postgres' : 'mysql';
         const sessions = await getActiveSessions(connectionString, dbType, {
+            storage: storageConfig,
             ssl: !!storageConfig.ssl,
             iamAuth: connectionString.includes('enable_iam_auth=true')
         });

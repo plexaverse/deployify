@@ -3,6 +3,7 @@ import { getSession } from '@/lib/auth';
 import { checkProjectAccess } from '@/middleware/rbac';
 import { getSecretValue } from '@/lib/gcp/secrets';
 import { getGcpAccessToken } from '@/lib/gcp/auth';
+import { assertTrustedIamTarget, parseIamConnectionString } from '@/lib/gcp/iam-connection';
 import type { StorageConfig } from '@/types';
 import { Client as PgClient, ClientConfig as PgClientConfig } from 'pg';
 import mysql, { ConnectionOptions as MysqlConnectionOptions } from 'mysql2/promise';
@@ -136,7 +137,8 @@ export async function POST(
             if (isPostgres) {
                 let pgConfig: string | PgClientConfig = connectionString;
                 if (isIamAuth) {
-                    const url = new URL(connectionString);
+                    assertTrustedIamTarget(connectionString, storageConfig);
+                    const url = parseIamConnectionString(connectionString);
                     const accessToken = await getGcpAccessToken();
                     const socketPath = url.searchParams.get('host');
                     pgConfig = {
@@ -159,7 +161,8 @@ export async function POST(
             } else {
                 let mysqlConfig: string | MysqlConnectionOptions = connectionString;
                 if (isIamAuth) {
-                    const url = new URL(connectionString);
+                    assertTrustedIamTarget(connectionString, storageConfig);
+                    const url = parseIamConnectionString(connectionString);
                     const accessToken = await getGcpAccessToken();
                     const socketPath = url.searchParams.get('host');
                     mysqlConfig = {

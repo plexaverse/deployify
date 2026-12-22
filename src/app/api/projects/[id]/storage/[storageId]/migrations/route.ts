@@ -45,11 +45,10 @@ export async function GET(
         const operationId = searchParams.get('operationId');
 
         if (operationId) {
-            // Validate that the operationId (which is a build ID) belongs to this project
-            // Cloud Build operation names are projects/{project}/locations/{location}/builds/{id}
-            // We can also check tags or just verify access to the project first (done above)
+            // operationId comes from the query string and every tenant's builds share one GCP
+            // project, so getMigrationStatus also checks the build is tagged with this project.
             try {
-                const status = await getMigrationStatus(operationId);
+                const status = await getMigrationStatus(operationId, id);
                 return NextResponse.json({ success: true, ...status });
             } catch (error) {
                 console.error('Failed to get migration status:', error);
@@ -117,6 +116,9 @@ export async function POST(
         } else {
             const access = await checkProjectAccess(session.user.id, id);
             if (!access.allowed) return NextResponse.json({ success: false, error: access.error }, { status: access.status });
+            if (access.role === 'viewer') {
+                return NextResponse.json({ success: false, error: 'Forbidden: Viewers cannot run migrations' }, { status: 403 });
+            }
             storageConfig = access.project?.storageConfigs?.find((s: StorageConfig) => s.id === storageId);
         }
 

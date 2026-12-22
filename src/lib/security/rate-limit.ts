@@ -354,3 +354,26 @@ export function evaluateApiRateLimit(input: ApiRateLimitInput): ApiRateLimitVerd
 
     return { ...legacy, limit: legacyLimit, warning };
 }
+
+/**
+ * Limiter for tenant sites served through `<slug>.<app-domain>`.
+ *
+ * Separate from evaluateApiRateLimit because this is page traffic: every image, script and
+ * stylesheet of a tenant's site counts, for each visitor IP. It used to borrow the API
+ * limiter and so ran at that limiter's 100/minute while advertising
+ * PROXY_RATE_LIMIT_REQUESTS (600) in the response header.
+ *
+ * PROXY_RATE_LIMIT_MODE=off (or RATE_LIMIT_MODE=off) disables it.
+ */
+export function evaluateProxyRateLimit(input: Omit<ApiRateLimitInput, 'pathname'>): RateLimitResult & { limit: number } {
+    const limit = envInt('PROXY_RATE_LIMIT_REQUESTS', 600, 1, 1_000_000);
+    const mode = getRateLimitMode();
+
+    if (mode === 'off' || process.env.PROXY_RATE_LIMIT_MODE === 'off') {
+        return { allowed: true, limit, remaining: limit, resetAt: Date.now() + PROXY_WINDOW_MS };
+    }
+
+    const { ip, legacyIp } = resolveClientIp(input.xForwardedFor, input.xRealIp);
+    const key = `proxy:${mode === 'enforce' ? ip : legacyIp}`;
+    return { ...checkRateLimit(key, limit, PROXY_WINDOW_MS), limit };
+}

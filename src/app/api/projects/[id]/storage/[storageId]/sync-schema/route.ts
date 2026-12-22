@@ -30,6 +30,9 @@ export async function POST(
         if (!access.allowed) {
             return NextResponse.json({ success: false, error: access.error }, { status: access.status });
         }
+        if (access.role === 'viewer') {
+            return NextResponse.json({ success: false, error: 'Forbidden: Viewers cannot sync schemas' }, { status: 403 });
+        }
 
         const { project } = access;
         const storageConfigs = project.storageConfigs || [];

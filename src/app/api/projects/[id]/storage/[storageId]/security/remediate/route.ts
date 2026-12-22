@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { checkProjectAccess } from '@/middleware/rbac';
 import { updateProject } from '@/lib/db';
+import { isIP } from 'node:net';
 import { blockIp } from '@/lib/gcp/armor';
+import { isBlockedIp } from '@/lib/security/ssrf';
 import type { StorageConfig, SecurityReport } from '@/types';
 import { logAuditEvent } from '@/lib/audit';
 
@@ -24,6 +26,9 @@ export async function POST(
 
         if (!access.allowed) {
             return NextResponse.json({ success: false, error: access.error }, { status: access.status });
+        }
+        if (access.role === 'viewer') {
+            return NextResponse.json({ success: false, error: 'Forbidden: Viewers cannot remediate threats' }, { status: 403 });
         }
 
         const { threatId, action } = await request.json();
@@ -50,6 +55,14 @@ export async function POST(
         const threat = report.activeThreats[threatIndex];
 
         if (action === 'BLOCK_IP') {
+            // The policy is shared, so only ever a single public address: never a range, a
+            // private address or the 'UNKNOWN' placeholder.
+            if (isIP(threat.sourceIp || '') === 0 || isBlockedIp(threat.sourceIp)) {
+                return NextResponse.json({
+                    success: false,
+                    error: 'This threat has no public IP address that can be blocked'
+                }, { status: 400 });
+            }
             const policyName = project.cloudArmorPolicy || 'default-waf-policy';
             await blockIp(policyName, threat.sourceIp);
             threat.status = 'BLOCKED';

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { resolveManagedResourceName, UNBOUND_RESOURCE_ERROR } from '@/lib/gcp/resource-ownership';
+import { resolveManagedResourceName, UNBOUND_RESOURCE_ERROR, isExternalReplica } from '@/lib/gcp/resource-ownership';
 import { getSession } from '@/lib/auth';
 import { checkProjectAccess } from '@/middleware/rbac';
 import { updateProject } from '@/lib/db';
@@ -187,7 +187,7 @@ export async function DELETE(
             return NextResponse.json({ success: false, error: 'Storage connector not found' }, { status: 404 });
         }
 
-        const replicas = (storage.metadata?.replicas as Array<{ id: string, name: string }>) || [];
+        const replicas = (storage.metadata?.replicas as Array<{ id: string, name: string, connectionString?: string }>) || [];
         const replica = replicas.find(r => r.id === replicaId);
 
         if (!replica) {
@@ -195,7 +195,11 @@ export async function DELETE(
         }
 
         // 1. Delete actual GCP resource
-        await deleteInstance(replica.name, storage.providerProjectId);
+        // An external replica is just a saved connection string whose name the user typed.
+        // Only instances we created may be deleted in GCP.
+        if (!isExternalReplica(storage.type, replica)) {
+            await deleteInstance(replica.name, storage.providerProjectId);
+        }
 
         // 2. Remove from metadata, against the array as it stands in Firestore right now, so a
         // replica created concurrently by another admin is not resurrected by this write.

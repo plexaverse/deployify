@@ -24,6 +24,7 @@ import { parseBranchFromRef, shouldAutoDeploy, getProjectSlugForDeployment, gene
 import { checkServiceClaim, SERVICE_CLAIM_ERROR } from '@/lib/gcp/service-claim';
 import type { GitHubPushEvent, GitHubPullRequestEvent } from '@/types';
 import { decrypt } from '@/lib/crypto';
+import { isEphemeralPrDatabase } from '@/lib/branch-cleanup';
 import { pollBuildStatus } from '@/lib/deployment';
 import { logAuditEvent } from '@/lib/audit';
 import { checkGitDeployCap } from '@/lib/billing/deploy-gate';
@@ -358,7 +359,10 @@ async function handlePullRequestEvent(payload: GitHubPullRequestEvent): Promise<
                             const url = new URL(branchedConnectionString);
                             const dbName = url.pathname.split('/')[1];
 
-                            if (dbName) {
+                            const baseDbName = new URL(baseConnectionString).pathname.split('/')[1];
+                            if (!isEphemeralPrDatabase(dbName, baseDbName, pull_request.number)) {
+                                console.warn(`[Cleanup] Keeping database ${dbName} on ${instanceName}: not specific to PR #${pull_request.number}.`);
+                            } else {
                                 console.log(`[Cleanup] Deleting ephemeral database ${dbName} from ${instanceName}`);
                                 await deleteSqlDatabase(instanceName, dbName);
                                 console.log(`[Cleanup] Successfully deleted SQL database ${dbName}.`);
@@ -384,7 +388,10 @@ async function handlePullRequestEvent(payload: GitHubPullRequestEvent): Promise<
 
                             const databaseId = branchedConnectionString.replace('firestore://', '');
 
-                            if (databaseId && databaseId !== '(default)') {
+                            const baseDatabaseId = (baseConnectionString || '').replace('firestore://', '');
+                            if (!isEphemeralPrDatabase(databaseId, baseDatabaseId, pull_request.number)) {
+                                console.warn(`[Cleanup] Keeping Firestore database ${databaseId}: not specific to PR #${pull_request.number}.`);
+                            } else {
                                 console.log(`[Cleanup] Deleting ephemeral Firestore database ${databaseId}`);
                                 await deleteFirestoreDatabase(databaseId);
                                 console.log(`[Cleanup] Successfully deleted Firestore database ${databaseId}.`);
@@ -413,7 +420,7 @@ async function handlePullRequestEvent(payload: GitHubPullRequestEvent): Promise<
                                 { pullRequestNumber: pull_request.number }
                             );
 
-                            console.log(`[Cleanup] Flushing ephemeral Redis DB at ${branchedConnectionString}`);
+                            console.log(`[Cleanup] Flushing ephemeral Redis DB for ${storage.name}`);
                             const Redis = (await import('ioredis')).default;
                             const redis = new Redis(branchedConnectionString, {
                                 maxRetriesPerRequest: 1,
@@ -450,12 +457,15 @@ async function handlePullRequestEvent(payload: GitHubPullRequestEvent): Promise<
                                 { pullRequestNumber: pull_request.number }
                             );
 
-                            console.log(`[Cleanup] Dropping ephemeral MongoDB database at ${branchedConnectionString}`);
+                            console.log(`[Cleanup] Dropping ephemeral MongoDB database for ${storage.name}`);
                             const { MongoClient } = await import('mongodb');
                             const client = new MongoClient(branchedConnectionString, { serverSelectionTimeoutMS: 5000 });
                             await client.connect();
                             const dbName = new URL(branchedConnectionString).pathname.split('/')[1];
-                            if (dbName) {
+                            const baseDbName = new URL(baseConnectionString).pathname.split('/')[1];
+                            if (!isEphemeralPrDatabase(dbName, baseDbName, pull_request.number)) {
+                                console.warn(`[Cleanup] Keeping MongoDB database ${dbName}: not specific to PR #${pull_request.number}.`);
+                            } else {
                                 await client.db(dbName).dropDatabase();
                                 console.log(`[Cleanup] Successfully dropped MongoDB database ${dbName}.`);
                             }

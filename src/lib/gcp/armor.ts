@@ -22,7 +22,7 @@ export async function enableCloudArmor(
     // Attach security policy to backend service
     const url = `https://compute.googleapis.com/compute/v1/projects/${gcpProjectId}/global/backendServices/${backendServiceName}`;
 
-    await fetch(url, {
+    const response = await fetch(url, {
         method: 'PATCH',
         headers: {
             'Authorization': `Bearer ${accessToken}`,
@@ -32,6 +32,10 @@ export async function enableCloudArmor(
             securityPolicy: `projects/${gcpProjectId}/global/securityPolicies/${policyName}`
         })
     });
+
+    if (!response.ok) {
+        throw new Error(`Failed to attach Cloud Armor policy: ${await response.text()}`);
+    }
 }
 
 /**
@@ -122,7 +126,7 @@ export async function blockIp(
     // Find a free priority or use a deterministic one for IPs
     const priority = 2000 + Math.floor(Math.random() * 1000);
 
-    await fetch(url, {
+    const response = await fetch(url, {
         method: 'POST',
         headers: {
             'Authorization': `Bearer ${accessToken}`,
@@ -135,4 +139,8 @@ export async function blockIp(
             description: `Blocked by Autonomous Threat Detection: ${ip}`
         })
     });
+
+    if (!response.ok) {
+        throw new Error(`Failed to block ${ip}: ${await response.text()}`);
+    }
 }

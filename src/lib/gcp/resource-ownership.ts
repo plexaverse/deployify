@@ -24,6 +24,48 @@ export type OwnershipResult =
     | { owned: true; via: OwnershipVia }
     | { owned: false; reason: string };
 
+/**
+ * GCP namespace a connector type's resource lives in. Null for types whose resource is not
+ * in the shared GCP project at all (neon, supabase, planetscale, mongodb-atlas, generic).
+ *
+ * Names are only unique within a family: owning a BigQuery dataset called `prod-db` says
+ * nothing about the Cloud SQL instance called `prod-db`.
+ */
+export type ResourceFamily =
+    | 'cloud-sql'
+    | 'alloydb'
+    | 'memorystore-redis'
+    | 'firestore'
+    | 'bigquery'
+    | 'cloud-spanner';
+
+export function resourceFamily(type: string | null | undefined): ResourceFamily | null {
+    if (!type) return null;
+    if (type.includes('cloud-sql')) return 'cloud-sql';
+    switch (type) {
+        case 'alloydb':
+        case 'memorystore-redis':
+        case 'firestore':
+        case 'bigquery':
+        case 'cloud-spanner':
+            return type;
+        default:
+            return null;
+    }
+}
+
+/**
+ * External replicas (neon, supabase, ...) are recorded with the connection string and the
+ * display name the user typed. They are not GCP resources, so that name must never reach a
+ * GCP call or count as an owned instance.
+ */
+export function isExternalReplica(
+    storageType: string,
+    replica: { connectionString?: unknown } | null | undefined
+): boolean {
+    return resourceFamily(storageType) !== 'cloud-sql' || Boolean(replica?.connectionString);
+}
+
 /** Same sanitizer syncResourceLabels() uses when it writes deployify-project-id. */
 export function sanitizeLabel(val: string): string {
     return val.toLowerCase().replace(/[^a-z0-9_-]/g, '-').substring(0, 63);
@@ -70,9 +112,13 @@ export function resolveManagedResourceName(storage: StorageConfig): string | nul
  * and connectors created before provisioning recorded the name. Both are legitimate.
  *
  * This resolves the candidate name the old code would have guessed, then ASKS GCP who owns
- * it. Adoption succeeds only when the live resource carries this project's
- * `deployify-project-id` label, or carries no label at all (a pre-labelling resource that no
- * other project claims). A label naming a different project is a hard refusal.
+ * it. Adoption succeeds only when the live resource carries THIS project's
+ * `deployify-project-id` label.
+ *
+ * An unlabelled resource is refused. "No label" does not mean "no owner": labels are only
+ * written by a later sync, so every freshly provisioned instance is unlabelled for a while,
+ * and the candidate comes from a display name anyone can type. Those need a person to
+ * confirm ownership - see scripts/backfill-resource-names.ts --approve.
  *
  * Returns the adopted name so the caller can persist it, or null to keep refusing.
  */
@@ -103,15 +149,16 @@ export async function tryAdoptResourceName(
         return null;
     }
 
-    if (label && label !== sanitizeLabel(project.id)) {
+    if (!label || label !== sanitizeLabel(project.id)) {
         console.error(
-            `[Adoption] Refusing to adopt ${candidate} for project ${project.id}: it is labelled for ${label}.`
+            `[Adoption] Refusing to adopt ${candidate} for project ${project.id}: ` +
+            (label ? `it is labelled for ${label}.` : 'no ownership label could be read.')
         );
         return null;
     }
 
     console.warn(
-        `[Adoption] Adopting ${candidate} for project ${project.id} (label: ${label || 'none'}). ` +
+        `[Adoption] Adopting ${candidate} for project ${project.id} (label matches). ` +
         `Recording it as metadata.resourceName.`
     );
     return candidate;
@@ -174,11 +221,16 @@ export const UNBOUND_RESOURCE_ERROR =
 /**
  * Every GCP resource name this Deployify project is allowed to touch, derived
  * from its own storageConfigs. Pure + synchronous so it is unit-testable.
+ *
+ * Pass `family` whenever the answer gates an action on a specific kind of resource.
  */
-export function resolveOwnedResourceNames(project: Project): Set<string> {
+export function resolveOwnedResourceNames(project: Project, family?: ResourceFamily): Set<string> {
     const owned = new Set<string>();
 
     for (const storage of project.storageConfigs || []) {
+        const storageFamily = resourceFamily(storage.type);
+        if (!storageFamily || (family && storageFamily !== family)) continue;
+
         const base = baseResourceName(storage);
         if (!base) continue;
 
@@ -194,18 +246,31 @@ export function resolveOwnedResourceNames(project: Project): Set<string> {
         if (typeof superseded === 'string' && superseded.trim()) {
             owned.add(superseded.trim());
         }
+
+        // metadata.region is client-writable, so only a real region shape may extend the
+        // name: `acme` + region `prod-db` must not add up to someone else's `acme-prod-db`.
         const region = (storage.metadata?.region as string) || project.region;
-        if (region) owned.add(`${base}-${region}`);
+        if (region && GCP_REGION_SHAPE.test(region)) owned.add(`${base}-${region}`);
 
         // Read replicas: replica/route.ts names them `${master}-replica-${suffix}`
         // and records them under metadata.replicas.
-        const replicas = (storage.metadata?.replicas as Array<{ name?: string }> | undefined) || [];
+        const replicas = (storage.metadata?.replicas as Array<{ name?: string; connectionString?: string }> | undefined) || [];
         for (const replica of replicas) {
-            if (replica?.name) owned.add(replica.name.toLowerCase().replace(/\s+/g, '-'));
+            if (replica?.name && !isExternalReplica(storage.type, replica)) {
+                owned.add(replica.name.toLowerCase().replace(/\s+/g, '-'));
+            }
         }
     }
 
     return owned;
+}
+
+const GCP_REGION_SHAPE = /^[a-z]{2,}-[a-z]+\d{1,2}$/;
+
+/** Owns a resource of this specific kind. A type with no GCP family is never owned. */
+function ownsResource(project: Project, resourceType: string, resourceId: string): boolean {
+    const family = resourceFamily(resourceType);
+    return family !== null && resolveOwnedResourceNames(project, family).has(resourceId);
 }
 
 /** GCP project ids this Deployify project has registered as bring-your-own. */
@@ -306,7 +371,7 @@ export async function checkResourceOwnership(
     // today a registered name is exactly what GRANTS the delete ('storage-config'
     // below). Checked before the bring-your-own shortcut, which would otherwise wave
     // through the entire GCP project.
-    if (process.env.GCP_RECLAIM_INUSE_GUARD === 'enforce' && resolveOwnedResourceNames(project).has(resourceId)) {
+    if (process.env.GCP_RECLAIM_INUSE_GUARD === 'enforce' && ownsResource(project, resourceType, resourceId)) {
         return {
             owned: false,
             reason: `Resource ${resourceId} is in use by a storage connector on this project. Delete the connector from Storage instead.`,
@@ -338,7 +403,7 @@ export async function checkResourceOwnership(
     }
 
     // Shared platform project: the resource must be claimed by this project.
-    if (resolveOwnedResourceNames(project).has(resourceId)) {
+    if (ownsResource(project, resourceType, resourceId)) {
         return { owned: true, via: 'storage-config' };
     }
 
@@ -385,7 +450,7 @@ export function isDiscoveryVisible(
     const platformProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     if (targetGcpProjectId && targetGcpProjectId !== platformProjectId) return true;
 
-    if (resolveOwnedResourceNames(project).has(resource.id)) return true;
+    if (ownsResource(project, resource.type, resource.id)) return true;
 
     const owner = resource.metadata?.deployifyProjectId;
     if (owner) {

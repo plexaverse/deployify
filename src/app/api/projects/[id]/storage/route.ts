@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sanitizeClientMetadata } from '@/lib/storage-metadata';
-import { resolveManagedResourceName, UNBOUND_RESOURCE_ERROR, requireManagedResourceName } from '@/lib/gcp/resource-ownership';
+import { resolveManagedResourceName, UNBOUND_RESOURCE_ERROR, resourceFamily } from '@/lib/gcp/resource-ownership';
 import { getSession } from '@/lib/auth';
 import { updateProject } from '@/lib/db';
 import { logAuditEvent } from '@/lib/audit';
@@ -477,6 +477,22 @@ export async function PATCH(
         }
 
         const storage = storageConfigs[index];
+
+        // The type decides which GCP API resourceName and replica names are sent to. Changing
+        // it on a connector that has them would aim, say, a BigQuery dataset's name at the
+        // Cloud SQL API, where it may belong to someone else.
+        if (type && type !== storage.type && resourceFamily(type) !== resourceFamily(storage.type)) {
+            const replicas = storage.metadata?.replicas;
+            const isBound = Boolean(storage.metadata?.provisioned)
+                || Boolean(resolveManagedResourceName(storage))
+                || (Array.isArray(replicas) && replicas.length > 0);
+            if (isBound) {
+                return NextResponse.json({
+                    error: 'The type of a provisioned connector cannot be changed. Add a new connector instead.'
+                }, { status: 400 });
+            }
+        }
+
         let connectionStringSecretId = storage.connectionStringSecretId;
         let providerApiKeySecretId = storage.providerApiKeySecretId;
         let operationName = storage.metadata?.operationName;
@@ -501,8 +517,13 @@ export async function PATCH(
         }
 
         // Handle Scaling (GCP Resource Update)
-        if (storage.metadata?.provisioned && metadata) {
-            const resourceName = requireManagedResourceName(storage);
+        // Connectors without a bound resource (mongodb-atlas, planetscale, older ones) have
+        // nothing to scale, but their settings must still be editable.
+        const resourceName = resolveManagedResourceName(storage);
+        if (storage.metadata?.provisioned && metadata && !resourceName) {
+            console.warn(`[Storage] ${storageId} is not bound to a provisioned resource; saving settings without scaling.`);
+        }
+        if (storage.metadata?.provisioned && metadata && resourceName) {
             const region = (storage.metadata?.region as string) || project.region || 'us-central1';
 
             // Same gate as POST, minus the quota: scaling never adds an instance. Resubmitting

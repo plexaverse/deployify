@@ -8,6 +8,9 @@ import { getRepoContents } from '../github';
 
 const CLOUD_BUILD_API = 'https://cloudbuild.googleapis.com/v1';
 
+/** projects/{p}[/locations/{l}]/(builds|operations)/{id}, or operations/build/{p}/{id}. */
+const BUILD_NAME = /^(?:projects\/[a-z0-9.:-]+(?:\/locations\/[a-z0-9-]+)?\/(?:builds|operations)|operations\/build\/[a-z0-9.:-]+)\/[A-Za-z0-9_=-]+$/;
+
 /**
  * List migrations from both the database (applied) and repository (available)
  */
@@ -460,7 +463,8 @@ export async function runRollback(
  * Get the status and logs of a migration operation
  */
 export async function getMigrationStatus(
-    operationName: string
+    operationName: string,
+    projectId: string
 ): Promise<{
     status: 'QUEUED' | 'WORKING' | 'SUCCESS' | 'FAILURE' | 'CANCELLED' | 'TIMEOUT';
     logs?: string;
@@ -490,6 +494,11 @@ export async function getMigrationStatus(
         }
     }
 
+    // Interpolated into the API path below.
+    if (!BUILD_NAME.test(operationName)) {
+        throw new Error('Invalid migration operation name');
+    }
+
     const accessToken = await getGcpAccessToken();
 
     // operationName is projects/{project}/locations/{location}/builds/{id}
@@ -506,10 +515,16 @@ export async function getMigrationStatus(
     // Cloud Build API returns an Operation object for the build trigger
     // If it's an operation, the build details are in the metadata
     const isOperation = operationName.includes('/operations/');
-    const build = isOperation ? data.metadata : data;
+    // BuildOperationMetadata nests the build itself under `build`.
+    const build = isOperation ? (data.metadata?.build ?? data.metadata) : data;
 
     if (!build) {
         return { status: 'QUEUED' };
+    }
+
+    // runMigration / runRollback tag every build with the project that started it.
+    if (!Array.isArray(build.tags) || !build.tags.includes(projectId)) {
+        throw new Error('Migration not found for this project');
     }
 
     const status = build.status || (data.done ? (data.error ? 'FAILURE' : 'SUCCESS') : 'QUEUED');

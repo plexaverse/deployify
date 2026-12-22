@@ -9,9 +9,11 @@ const mk = (over: Partial<StorageConfig> = {}) =>
        environment: 'both', ...over } as StorageConfig);
 
 describe('tryAdoptResourceName — verified adoption', () => {
-    test('adopts an UNLABELLED resource (legacy, pre-labelling)', async () => {
+    // The candidate is a display name anyone can type, and new instances have no label until
+    // a later sync. Treating "no label" as "no owner" handed out other tenants' databases.
+    test('REFUSES an unlabelled or unreadable resource', async () => {
         const got = await tryAdoptResourceName(project, mk(), async () => null);
-        assert.strictEqual(got, 'prod-db');
+        assert.strictEqual(got, null);
     });
 
     test('adopts a resource already labelled for THIS project', async () => {
@@ -26,7 +28,7 @@ describe('tryAdoptResourceName — verified adoption', () => {
 
     test('does nothing when the connector is already bound', async () => {
         const bound = mk({ metadata: { resourceName: 'already-bound' } });
-        const got = await tryAdoptResourceName(project, bound, async () => null);
+        const got = await tryAdoptResourceName(project, bound, async () => 'proj-mine');
         assert.strictEqual(got, null);
     });
 
@@ -38,7 +40,7 @@ describe('tryAdoptResourceName — verified adoption', () => {
     test('can be disabled with STORAGE_ADOPTION_ENABLED=false', async () => {
         const env = process.env as Record<string, string | undefined>;
         env.STORAGE_ADOPTION_ENABLED = 'false';
-        const got = await tryAdoptResourceName(project, mk(), async () => null);
+        const got = await tryAdoptResourceName(project, mk(), async () => 'proj-mine');
         delete env.STORAGE_ADOPTION_ENABLED;
         assert.strictEqual(got, null);
     });

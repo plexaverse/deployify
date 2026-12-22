@@ -9,7 +9,7 @@ import { cspHeader } from '@/lib/security/csp';
 import { config as appConfig } from '@/lib/config';
 import { trackError } from '@/lib/logging/tracker';
 import { checkRequestProvenance, getCsrfMode } from '@/lib/security/csrf';
-import { evaluateApiRateLimit } from '@/lib/security/rate-limit';
+import { evaluateApiRateLimit, evaluateProxyRateLimit } from '@/lib/security/rate-limit';
 
 // Security headers to apply
 const securityHeaders = {
@@ -92,20 +92,18 @@ export async function proxy(request: NextRequest) {
             // (Firestore write + BigQuery insert), so unmetered it is both a DoS and a
             // direct bill. Limited per-IP with its own generous ceiling, because this is
             // page traffic (HTML + assets), not API calls.
-            const proxyLimit = Number(process.env.PROXY_RATE_LIMIT_REQUESTS || 600);
-            const proxyVerdict = evaluateApiRateLimit({
-                pathname: '/api/v1/proxy',
+            const proxyVerdict = evaluateProxyRateLimit({
                 xForwardedFor: request.headers.get('x-forwarded-for'),
                 xRealIp: request.headers.get('x-real-ip'),
             });
 
-            if (!proxyVerdict.allowed && process.env.PROXY_RATE_LIMIT_MODE !== 'off') {
+            if (!proxyVerdict.allowed) {
                 return new NextResponse('Too Many Requests', {
                     status: 429,
                     headers: {
                         ...Object.fromEntries(responseHeaders),
                         'Retry-After': String(Math.max(1, Math.ceil((proxyVerdict.resetAt - Date.now()) / 1000))),
-                        'X-RateLimit-Limit': String(proxyLimit),
+                        'X-RateLimit-Limit': String(proxyVerdict.limit),
                     },
                 });
             }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { checkProjectAccess } from '@/middleware/rbac';
+import { decrypt } from '@/lib/crypto';
 import { createBranch, createOrUpdateFile, createPullRequest } from '@/lib/github';
 import type { StorageConfig, Project } from '@/types';
 
@@ -22,6 +23,9 @@ export async function POST(
 
         if (!access.allowed) {
             return NextResponse.json({ success: false, error: access.error }, { status: access.status });
+        }
+        if (access.role === 'viewer') {
+            return NextResponse.json({ success: false, error: 'Forbidden: Viewers cannot apply optimizations' }, { status: 403 });
         }
 
         const { project } = access as { project: Project };
@@ -73,11 +77,21 @@ export async function POST(
             });
         }
 
+        if (!migrationPath) {
+            return NextResponse.json({
+                success: false,
+                error: 'This recommendation cannot be turned into a pull request automatically'
+            }, { status: 400 });
+        }
+
+        // Stored encrypted, like everywhere else the token is used (deploy, webhook).
+        const githubToken = decrypt(project.githubToken);
+
         // Orchestrate GitHub workflow
-        await createBranch(project.githubToken, owner, repo, branchName, project.defaultBranch || 'main');
+        await createBranch(githubToken, owner, repo, branchName, project.defaultBranch || 'main');
 
         await createOrUpdateFile(
-            project.githubToken,
+            githubToken,
             owner,
             repo,
             migrationPath,
@@ -88,7 +102,7 @@ export async function POST(
 
         const isCaching = recommendation.includes('redis.get');
         const pr = await createPullRequest(
-            project.githubToken,
+            githubToken,
             owner,
             repo,
             `${isCaching ? 'Cache' : 'Database'} Optimization: ${storage.name}`,

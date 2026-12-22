@@ -10,6 +10,11 @@
  * remediation, GCP resource deletion, compliance reporting). They must never be
  * settable from a request body.
  *
+ * Everything a client legitimately sends (tier, memorySizeGb, nodes, processingUnits,
+ * highAvailability, pitrEnabled, deletionProtection, region, secretOnly, autoSync and the
+ * provider ids such as supabaseId / neonProjectId) is deliberately NOT listed. When adding
+ * a metadata key that server code acts on, add it here too.
+ *
  * Stripped by default. The dashboard never sends any of these (StorageSection.tsx
  * handleUpdate/handleScale build metadata by hand), and stripping only falls back to the
  * already-stored value, so it is a UI no-op. STORAGE_METADATA_STRICT=false restores the
@@ -27,7 +32,43 @@ export const SERVER_OWNED_METADATA_KEYS = [
     // Drives updateMaintenanceWindow() on a Cloud SQL instance resolved from
     // metadata.resourceName, so it must be server-written like the rest.
     'maintenanceRecommendation',
-    'replicas'
+    'replicas',
+
+    // Resource names. Sync copies targetInstanceName / promotedReplicaName into
+    // resourceName, and supersededResourceName is itself an owned name, so a client that
+    // can set any of these can claim another tenant's instance.
+    'supersededResourceName',
+    'supersededAt',
+    'targetInstanceName',
+    'targetRegion',
+    'promotedReplicaName',
+    'promotedReplicaId',
+    'instanceName',
+
+    // Provisioning state machine: sync acts on these (runs imports, deletes the GCS
+    // folder in baseIngestionUri, creates databases) using the platform's credentials.
+    'operationName',
+    'lastOperation',
+    'dbOperationName',
+    'userOperationName',
+    'instanceOperationName',
+    'dbCreated',
+    'instanceCreated',
+    'spannerDbId',
+    'portabilityUri',
+    'baseIngestionUri',
+    'pendingImports',
+    'currentImportIndex',
+    'ingestedFrom',
+    'ingestionStage',
+    'dumpBuildId',
+    'dumpBuildStatus',
+    'syncStorageUri',
+    'syncSourceInstance',
+    'syncTargetDatabase',
+
+    // Read back by security remediation, which blocks threat.sourceIp in Cloud Armor.
+    'securityReport'
 ] as const;
 
 // `body` is untyped JSON here, and callers below read `metadata.tier`, `metadata.highAvailability`

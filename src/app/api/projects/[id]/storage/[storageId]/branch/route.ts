@@ -28,6 +28,9 @@ export async function POST(
         if (!access.allowed) {
             return NextResponse.json({ error: access.error }, { status: access.status });
         }
+        if (access.role === 'viewer') {
+            return NextResponse.json({ error: 'Forbidden: Viewers cannot create database branches' }, { status: 403 });
+        }
 
         const { project } = access;
         const storageConfig = project.storageConfigs?.find((s: StorageConfig) => s.id === storageId);
