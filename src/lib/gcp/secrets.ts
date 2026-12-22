@@ -1,5 +1,6 @@
 import { getGcpAccessToken } from './auth';
 import { config } from '@/lib/config';
+import { gcpPath } from '@/lib/gcp/path';
 
 const SECRET_MANAGER_API = 'https://secretmanager.googleapis.com/v1';
 
@@ -17,7 +18,7 @@ export async function upsertSecret(
 
     const gcpProjectId = projectId || config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const parent = `projects/${gcpProjectId}`;
+    const parent = gcpPath`projects/${gcpProjectId}`;
     const secretName = `${parent}/secrets/${secretId}`;
 
     // 1. Ensure secret is active (handle recovery if deleted or scheduled for deletion)
@@ -94,7 +95,7 @@ export async function grantSecretAccess(
     try {
         const gcpProjectId = projectId || config.gcp.projectId || process.env.GCP_PROJECT_ID;
         const accessToken = await getGcpAccessToken();
-        const secretName = `projects/${gcpProjectId}/secrets/${secretId}`;
+        const secretName = gcpPath`projects/${gcpProjectId}/secrets/${secretId}`;
         const memberName = member.startsWith('serviceAccount:') ? member : `serviceAccount:${member}`;
 
         // 1. Get current IAM policy for the secret
@@ -184,7 +185,7 @@ export async function ensureSecretActive(
     try {
         const gcpProjectId = projectId || config.gcp.projectId || process.env.GCP_PROJECT_ID;
         const accessToken = await getGcpAccessToken();
-        const secretName = `projects/${gcpProjectId}/secrets/${secretId}`;
+        const secretName = gcpPath`projects/${gcpProjectId}/secrets/${secretId}`;
 
         const response = await fetch(`${SECRET_MANAGER_API}/${secretName}`, {
             headers: { Authorization: `Bearer ${accessToken}` },
@@ -192,7 +193,7 @@ export async function ensureSecretActive(
 
         if (response.status === 404) {
             // Recovery via recreation
-            const parent = `projects/${gcpProjectId}`;
+            const parent = gcpPath`projects/${gcpProjectId}`;
             await fetch(`${SECRET_MANAGER_API}/${parent}/secrets?secretId=${secretId}`, {
                 method: 'POST',
                 headers: {
@@ -239,7 +240,7 @@ export async function deleteSecret(
 
     const gcpProjectId = projectId || config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const secretName = `projects/${gcpProjectId}/secrets/${secretId}`;
+    const secretName = gcpPath`projects/${gcpProjectId}/secrets/${secretId}`;
 
     const response = await fetch(`${SECRET_MANAGER_API}/${secretName}`, {
         method: 'DELETE',

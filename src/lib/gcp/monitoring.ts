@@ -4,6 +4,7 @@ import { config } from '@/lib/config';
 import { getSecretValue } from './secrets';
 import { calculateEWMA, isDegraded } from './health-utils';
 import type { StorageAlertSettings, ResourceDormancy, WorkloadProfile, ConnectionLeakReport, ReliabilityMetrics, SaturationRisk, AntiPatternReport, QueryAntiPattern } from '@/types';
+import { gcpPath } from '@/lib/gcp/path';
 
 const MONITORING_API = 'https://monitoring.googleapis.com/v3';
 
@@ -521,7 +522,7 @@ export async function discoverSensitiveData(
             const databaseId = (storage.metadata?.spannerDbId as string) || 'default';
 
             // Create a session
-            const sessionRes = await fetch(`https://spanner.googleapis.com/v1/projects/${gcpProjectId}/instances/${instanceId}/databases/${databaseId}/sessions`, {
+            const sessionRes = await fetch(`https://spanner.googleapis.com/v1/${gcpPath`projects/${gcpProjectId}/instances/${instanceId}/databases/${databaseId}`}/sessions`, {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${accessToken}` }
             });
@@ -808,7 +809,7 @@ export async function getMemorystoreHistoricalMetrics(
     const timeSeriesData: Record<string, { value: number; timestamp: string }[]> = {};
 
     for (const metric of metrics) {
-        const filter = `metric.type="redis.googleapis.com/${metric}" AND resource.labels.instance_id="projects/${gcpProjectId}/locations/${region}/instances/${instanceId}"`;
+        const filter = `metric.type="redis.googleapis.com/${metric}" AND resource.labels.instance_id="${gcpPath`projects/${gcpProjectId}/locations/${region}/instances/${instanceId}`}"`;
         // For stats/cpu/usage_time, we need the rate to get utilization (0.0 to 1.0+)
         const aligner = metric.includes('cpu') ? 'ALIGN_RATE' : undefined;
         timeSeriesData[metric] = await fetchTimeSeriesData(gcpProjectId!, accessToken, filter, days, aligner);
@@ -831,7 +832,7 @@ async function fetchTimeSeriesData(
     const startTime = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
     const endTime = new Date().toISOString();
 
-    let url = `${MONITORING_API}/projects/${projectId}/timeSeries?filter=${encodeURIComponent(filter)}&interval.startTime=${startTime}&interval.endTime=${endTime}&view=FULL`;
+    let url = `${MONITORING_API}/${gcpPath`projects/${projectId}`}/timeSeries?filter=${encodeURIComponent(filter)}&interval.startTime=${startTime}&interval.endTime=${endTime}&view=FULL`;
 
     if (aligner) {
         url += `&aggregation.perSeriesAligner=${aligner}&aggregation.alignmentPeriod=3600s`;
@@ -1038,8 +1039,8 @@ export async function getMemorystoreMetrics(instanceId: string, region: string):
     const accessToken = await getGcpAccessToken();
 
     // CPU for Redis is more complex (usage_time), but we'll try to get a usable ratio or just usage
-    const cpuFilter = `metric.type="redis.googleapis.com/stats/cpu/usage_time" AND resource.labels.instance_id="projects/${gcpProjectId}/locations/${region}/instances/${instanceId}"`;
-    const memoryFilter = `metric.type="redis.googleapis.com/stats/memory/usage_ratio" AND resource.labels.instance_id="projects/${gcpProjectId}/locations/${region}/instances/${instanceId}"`;
+    const cpuFilter = `metric.type="redis.googleapis.com/stats/cpu/usage_time" AND resource.labels.instance_id="${gcpPath`projects/${gcpProjectId}/locations/${region}/instances/${instanceId}`}"`;
+    const memoryFilter = `metric.type="redis.googleapis.com/stats/memory/usage_ratio" AND resource.labels.instance_id="${gcpPath`projects/${gcpProjectId}/locations/${region}/instances/${instanceId}`}"`;
 
     const cpuValue = await fetchLatestMetricValue(gcpProjectId!, accessToken, cpuFilter);
     const memoryValue = await fetchLatestMetricValue(gcpProjectId!, accessToken, memoryFilter);
@@ -1094,8 +1095,8 @@ export async function getResourceDormancy(
             cpuFilter = `metric.type="alloydb.googleapis.com/instance/cpu/average_utilization" AND resource.labels.instance_id="${instanceId}"`;
             memoryFilter = `metric.type="alloydb.googleapis.com/instance/memory/min_available_memory" AND resource.labels.instance_id="${instanceId}"`;
         } else if (storageType === 'memorystore-redis' && region) {
-            cpuFilter = `metric.type="redis.googleapis.com/stats/cpu/usage_time" AND resource.labels.instance_id="projects/${gcpProjectId}/locations/${region}/instances/${instanceId}"`;
-            memoryFilter = `metric.type="redis.googleapis.com/stats/memory/usage_ratio" AND resource.labels.instance_id="projects/${gcpProjectId}/locations/${region}/instances/${instanceId}"`;
+            cpuFilter = `metric.type="redis.googleapis.com/stats/cpu/usage_time" AND resource.labels.instance_id="${gcpPath`projects/${gcpProjectId}/locations/${region}/instances/${instanceId}`}"`;
+            memoryFilter = `metric.type="redis.googleapis.com/stats/memory/usage_ratio" AND resource.labels.instance_id="${gcpPath`projects/${gcpProjectId}/locations/${region}/instances/${instanceId}`}"`;
         } else {
             return { isDormant: false, avgCpuUtilization: 0, avgMemoryUtilization: 0, analysisPeriodDays };
         }
@@ -1254,7 +1255,7 @@ export async function getExternalMetrics(
             const neonProjectId = metadata.neonProjectId as string;
             if (!neonProjectId) return { status: 'UNKNOWN' };
 
-            const res = await fetch(`https://console.neon.tech/api/v2/projects/${neonProjectId}`, {
+            const res = await fetch(`https://console.neon.tech/api/v2/${gcpPath`projects/${neonProjectId}`}`, {
                 headers: { 'Authorization': `Bearer ${providerApiKey}` }
             });
 
@@ -1264,7 +1265,7 @@ export async function getExternalMetrics(
                 // Fetch consumption metrics for compute unit utilization
                 let usage = 0;
                 try {
-                    const consumptionRes = await fetch(`https://console.neon.tech/api/v2/projects/${neonProjectId}/consumption`, {
+                    const consumptionRes = await fetch(`https://console.neon.tech/api/v2/${gcpPath`projects/${neonProjectId}`}/consumption`, {
                         headers: { 'Authorization': `Bearer ${providerApiKey}` }
                     });
                     if (consumptionRes.ok) {
@@ -1310,7 +1311,7 @@ export async function getExternalMetrics(
             const supabaseId = metadata.supabaseId as string;
             if (!supabaseId) return { status: 'UNKNOWN' };
 
-            const res = await fetch(`https://api.supabase.com/v1/projects/${supabaseId}`, {
+            const res = await fetch(`https://api.supabase.com/v1/${gcpPath`projects/${supabaseId}`}`, {
                 headers: { 'Authorization': `Bearer ${providerApiKey}` }
             });
 
@@ -1496,7 +1497,7 @@ export async function getQueryInsights(
     // For now, we simulate this with a structured response based on the instance.
     try {
         const metricType = `cloudsql.googleapis.com/database/${dbType}/insights/query_usage`;
-        const response = await fetch(`${MONITORING_API}/projects/${gcpProjectId}/timeSeries?filter=metric.type%3D%22${encodeURIComponent(metricType)}%22%20AND%20resource.labels.database_id%3D%22${gcpProjectId}%3A${instanceId}%22&interval.startTime=${new Date(Date.now() - 3600000).toISOString()}&interval.endTime=${new Date().toISOString()}`, {
+        const response = await fetch(`${MONITORING_API}/${gcpPath`projects/${gcpProjectId}`}/timeSeries?filter=metric.type%3D%22${encodeURIComponent(metricType)}%22%20AND%20resource.labels.database_id%3D%22${gcpProjectId}%3A${instanceId}%22&interval.startTime=${new Date(Date.now() - 3600000).toISOString()}&interval.endTime=${new Date().toISOString()}`, {
             headers: { Authorization: `Bearer ${accessToken}` }
         });
 
@@ -2091,7 +2092,7 @@ async function fetchMetricAverage(
     endTime: string
 ): Promise<number> {
     // Aligns to 1 hour points for the historical average
-    const url = `${MONITORING_API}/projects/${projectId}/timeSeries?filter=${encodeURIComponent(filter)}&interval.startTime=${startTime}&interval.endTime=${endTime}&aggregation.alignmentPeriod=3600s&aggregation.perSeriesAligner=ALIGN_MEAN`;
+    const url = `${MONITORING_API}/${gcpPath`projects/${projectId}`}/timeSeries?filter=${encodeURIComponent(filter)}&interval.startTime=${startTime}&interval.endTime=${endTime}&aggregation.alignmentPeriod=3600s&aggregation.perSeriesAligner=ALIGN_MEAN`;
 
     const response = await fetch(url, {
         headers: { Authorization: `Bearer ${accessToken}` }
@@ -2124,7 +2125,7 @@ async function fetchLatestMetricValue(projectId: string, accessToken: string, fi
     const startTime = new Date(Date.now() - 5 * 60 * 1000).toISOString(); // Last 5 minutes
     const endTime = new Date().toISOString();
 
-    const url = `${MONITORING_API}/projects/${projectId}/timeSeries?filter=${encodeURIComponent(filter)}&interval.startTime=${startTime}&interval.endTime=${endTime}&view=FULL`;
+    const url = `${MONITORING_API}/${gcpPath`projects/${projectId}`}/timeSeries?filter=${encodeURIComponent(filter)}&interval.startTime=${startTime}&interval.endTime=${endTime}&view=FULL`;
 
     const response = await fetch(url, {
         headers: { Authorization: `Bearer ${accessToken}` }
@@ -3671,7 +3672,7 @@ export async function getDatabaseLogs(
                 'Content-Type': 'application/json',
             },
             body: JSON.stringify({
-                resourceNames: [`projects/${gcpProjectId}`],
+                resourceNames: [gcpPath`projects/${gcpProjectId}`],
                 filter,
                 orderBy: 'timestamp desc',
                 pageSize

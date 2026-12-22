@@ -2,6 +2,7 @@ import { createInstance } from './cloudsql';
 import { config } from '@/lib/config';
 import { updateProject, getProjectById, listProjectsByTeam, listProjectsByUser } from '@/lib/db';
 import type { StorageConfig, Project } from '@/types';
+import { gcpPath } from '@/lib/gcp/path';
 
 /** Letters, digits, `_`, `-` and `.`; no shell metacharacters, and no leading `-` or `.`. */
 const DATABASE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}$/;
@@ -91,7 +92,7 @@ export async function runExternalDump(
         availableSecrets: {
             secretManager: [
                 {
-                    versionName: `projects/${gcpProjectId}/secrets/${secretId}/versions/latest`,
+                    versionName: `${gcpPath`projects/${gcpProjectId}/secrets/${secretId}`}/versions/latest`,
                     env: 'DATABASE_URL'
                 }
             ]

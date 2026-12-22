@@ -1,6 +1,7 @@
 import { config } from '@/lib/config';
 import { getGcpAccessToken } from './auth';
 import { getProxyOrchestrationCommand } from './cloudsql';
+import { gcpPath } from '@/lib/gcp/path';
 
 const CLOUD_BUILD_API = 'https://cloudbuild.googleapis.com/v1';
 
@@ -53,7 +54,7 @@ export async function runSeed(
     const buildConfig = {
         source: {
             connectedRepository: {
-                repository: `projects/${gcpProjectId}/locations/${region}/connections/deployify-github/repositories/${repoName}`,
+                repository: `${gcpPath`projects/${gcpProjectId}/locations/${region}`}/connections/deployify-github/repositories/${repoName}`,
                 revision: commitSha,
             },
         },
@@ -75,7 +76,7 @@ export async function runSeed(
     };
 
     const response = await fetch(
-        `${CLOUD_BUILD_API}/projects/${gcpProjectId}/locations/${region}/builds`,
+        `${CLOUD_BUILD_API}/${gcpPath`projects/${gcpProjectId}/locations/${region}`}/builds`,
         {
             method: 'POST',
             headers: {

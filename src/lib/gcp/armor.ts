@@ -1,5 +1,6 @@
 import { config } from '@/lib/config';
 import { getGcpAccessToken } from './auth';
+import { gcpPath } from '@/lib/gcp/path';
 
 /**
  * Enable Cloud Armor for a Cloud Run service
@@ -20,7 +21,7 @@ export async function enableCloudArmor(
     console.log(`[Shield] Attaching Cloud Armor policy ${policyName} to ${backendServiceName}`);
 
     // Attach security policy to backend service
-    const url = `https://compute.googleapis.com/compute/v1/projects/${gcpProjectId}/global/backendServices/${backendServiceName}`;
+    const url = `https://compute.googleapis.com/compute/v1/${gcpPath`projects/${gcpProjectId}/global/backendServices/${backendServiceName}`}`;
 
     const response = await fetch(url, {
         method: 'PATCH',
@@ -29,7 +30,7 @@ export async function enableCloudArmor(
             'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-            securityPolicy: `projects/${gcpProjectId}/global/securityPolicies/${policyName}`
+            securityPolicy: gcpPath`projects/${gcpProjectId}/global/securityPolicies/${policyName}`
         })
     });
 
@@ -49,7 +50,7 @@ export async function createSecurityPolicy(policyName: string): Promise<void> {
 
     console.log(`[Shield] Creating WAF security policy: ${policyName}`);
 
-    const url = `https://compute.googleapis.com/compute/v1/projects/${gcpProjectId}/global/securityPolicies`;
+    const url = `https://compute.googleapis.com/compute/v1/${gcpPath`projects/${gcpProjectId}`}/global/securityPolicies`;
 
     await fetch(url, {
         method: 'POST',
@@ -121,7 +122,7 @@ export async function blockIp(
 
     console.log(`[Shield] Blocking IP ${ip} in policy ${policyName}`);
 
-    const url = `https://compute.googleapis.com/compute/v1/projects/${gcpProjectId}/global/securityPolicies/${policyName}/addRule`;
+    const url = `https://compute.googleapis.com/compute/v1/${gcpPath`projects/${gcpProjectId}/global/securityPolicies/${policyName}`}/addRule`;
 
     // Find a free priority or use a deterministic one for IPs
     const priority = 2000 + Math.floor(Math.random() * 1000);

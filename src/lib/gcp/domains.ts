@@ -1,4 +1,5 @@
 import { config } from '@/lib/config';
+import { gcpPath } from '@/lib/gcp/path';
 
 /**
  * Create a domain mapping for a Cloud Run service
@@ -24,7 +25,7 @@ export async function createDomainMapping(
         // Create domain mapping using Cloud Run Admin API
         const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
         const gcpRegion = config.gcp.region || process.env.GCP_REGION || 'asia-south1';
-        const apiUrl = `https://run.googleapis.com/v1/projects/${gcpProjectId}/locations/${gcpRegion}/domainmappings`;
+        const apiUrl = `https://run.googleapis.com/v1/${gcpPath`projects/${gcpProjectId}/locations/${gcpRegion}`}/domainmappings`;
 
         const domainMapping = {
             apiVersion: 'run.googleapis.com/v1',
@@ -86,7 +87,7 @@ export async function deleteDomainMapping(
         // Delete domain mapping
         const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
         const gcpRegion = config.gcp.region || process.env.GCP_REGION || 'asia-south1';
-        const apiUrl = `https://run.googleapis.com/v1/projects/${gcpProjectId}/locations/${gcpRegion}/domainmappings/${domain}`;
+        const apiUrl = `https://run.googleapis.com/v1/${gcpPath`projects/${gcpProjectId}/locations/${gcpRegion}/domainmappings/${domain}`}`;
 
         const response = await fetch(apiUrl, {
             method: 'DELETE',
@@ -133,7 +134,7 @@ export async function getDomainMappingStatus(
         // Get domain mapping status
         const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
         const gcpRegion = config.gcp.region || process.env.GCP_REGION || 'asia-south1';
-        const apiUrl = `https://run.googleapis.com/v1/projects/${gcpProjectId}/locations/${gcpRegion}/domainmappings/${domain}`;
+        const apiUrl = `https://run.googleapis.com/v1/${gcpPath`projects/${gcpProjectId}/locations/${gcpRegion}/domainmappings/${domain}`}`;
 
         const response = await fetch(apiUrl, {
             method: 'GET',

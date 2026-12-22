@@ -1,5 +1,6 @@
 import { config } from '@/lib/config';
 import { getGcpAccessToken, isRunningOnGCP } from '@/lib/gcp/auth';
+import { gcpPath } from '@/lib/gcp/path';
 
 export interface LogEntry {
   timestamp: string;
@@ -71,7 +72,7 @@ export async function listLogEntries(
             severity: 'INFO',
             textPayload: `[Simulation] Building image for ${serviceName}...`,
             resource: { type: 'build', labels: { build_id: 'sim-build' } },
-            logName: `projects/${gcpProjectId}/logs/cloudbuild`,
+            logName: `${gcpPath`projects/${gcpProjectId}`}/logs/cloudbuild`,
             insertId: 'sim-b-1',
           },
           {
@@ -79,7 +80,7 @@ export async function listLogEntries(
             severity: 'INFO',
             textPayload: `[Simulation] Step 1/5 : FROM node:20-alpine`,
             resource: { type: 'build', labels: { build_id: 'sim-build' } },
-            logName: `projects/${gcpProjectId}/logs/cloudbuild`,
+            logName: `${gcpPath`projects/${gcpProjectId}`}/logs/cloudbuild`,
             insertId: 'sim-b-2',
           },
         ]
@@ -97,7 +98,7 @@ export async function listLogEntries(
               type: 'cloud_run_revision',
               labels: { service_name: serviceName },
             },
-            logName: `projects/${gcpProjectId}/logs/run.googleapis.com%2Fvar.log%2Fsystem`,
+            logName: `${gcpPath`projects/${gcpProjectId}`}/logs/run.googleapis.com%2Fvar.log%2Fsystem`,
             insertId: 'sim-s-1',
           }
         ]
@@ -115,7 +116,7 @@ export async function listLogEntries(
             type: 'cloud_run_revision',
             labels: { service_name: serviceName },
           },
-          logName: `projects/${gcpProjectId}/logs/run.googleapis.com%2Fstdout`,
+          logName: `${gcpPath`projects/${gcpProjectId}`}/logs/run.googleapis.com%2Fstdout`,
           insertId: 'sim-1',
         },
         {
@@ -126,7 +127,7 @@ export async function listLogEntries(
             type: 'cloud_run_revision',
             labels: { service_name: serviceName },
           },
-          logName: `projects/${gcpProjectId}/logs/run.googleapis.com%2Fstdout`,
+          logName: `${gcpPath`projects/${gcpProjectId}`}/logs/run.googleapis.com%2Fstdout`,
           insertId: 'sim-2',
         },
       ],
@@ -168,7 +169,7 @@ export async function listLogEntries(
     pageSize: number;
     pageToken?: string;
   } = {
-    resourceNames: [`projects/${gcpProjectId}`],
+    resourceNames: [gcpPath`projects/${gcpProjectId}`],
     filter,
     orderBy: 'timestamp desc',
     pageSize: options.pageSize || 100,
@@ -226,7 +227,7 @@ export async function getErrorRate(
       pageSize: number;
       pageToken?: string;
     } = {
-      resourceNames: [`projects/${gcpProjectId}`],
+      resourceNames: [gcpPath`projects/${gcpProjectId}`],
       filter,
       pageSize: 1000, // Max page size to minimize requests
     };

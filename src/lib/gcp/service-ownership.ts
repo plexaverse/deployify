@@ -4,6 +4,7 @@ import { generateServiceName, getProjectSlugForDeployment, sanitizeLabel } from 
 import { listProjectIdsBySlug } from '@/lib/db';
 import { getGcpAccessToken } from '@/lib/gcp/auth';
 import type { Deployment, Project } from '@/types';
+import { gcpPath } from '@/lib/gcp/path';
 
 /**
  * Ownership guard for Cloud Run services in the shared GCP project.
@@ -81,7 +82,7 @@ async function fetchServiceLabel(
 ): Promise<string | null> {
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const res = await fetch(
-        `${CLOUD_RUN_API}/projects/${gcpProjectId}/locations/${region}/services/${serviceName}`,
+        `${CLOUD_RUN_API}/${gcpPath`projects/${gcpProjectId}/locations/${region}/services/${serviceName}`}`,
         { headers: { Authorization: `Bearer ${accessToken}` } }
     );
     if (!res.ok) return null;

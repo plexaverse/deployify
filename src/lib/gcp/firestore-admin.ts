@@ -1,5 +1,6 @@
 import { getGcpAccessToken } from './auth';
 import { config } from '@/lib/config';
+import { gcpPath } from '@/lib/gcp/path';
 
 const FIRESTORE_API = 'https://firestore.googleapis.com/v1';
 
@@ -19,7 +20,7 @@ export async function createDatabase(
 
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const parent = `projects/${gcpProjectId}`;
+    const parent = gcpPath`projects/${gcpProjectId}`;
 
     const response = await fetch(`${FIRESTORE_API}/${parent}/databases?databaseId=${databaseId}`, {
         method: 'POST',
@@ -84,7 +85,7 @@ export async function deleteDatabase(databaseId: string, projectId?: string): Pr
 
     const gcpProjectId = projectId || config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const name = `projects/${gcpProjectId}/databases/${databaseId}`;
+    const name = gcpPath`projects/${gcpProjectId}/databases/${databaseId}`;
 
     const response = await fetch(`${FIRESTORE_API}/${name}?allow_missing=true`, {
         method: 'DELETE',
@@ -121,7 +122,7 @@ export async function ensureEphemeralDatabase(
 
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const name = `projects/${gcpProjectId}/databases/${databaseId}`;
+    const name = gcpPath`projects/${gcpProjectId}/databases/${databaseId}`;
 
     // 1. Check if database exists
     const checkResponse = await fetch(`${FIRESTORE_API}/${name}`, {
@@ -148,7 +149,7 @@ export async function exportDocuments(
 
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const name = `projects/${gcpProjectId}/databases/${databaseId}`;
+    const name = gcpPath`projects/${gcpProjectId}/databases/${databaseId}`;
 
     const response = await fetch(`${FIRESTORE_API}/${name}:exportDocuments`, {
         method: 'POST',
@@ -184,7 +185,7 @@ export async function importDocuments(
 
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const name = `projects/${gcpProjectId}/databases/${databaseId}`;
+    const name = gcpPath`projects/${gcpProjectId}/databases/${databaseId}`;
 
     const response = await fetch(`${FIRESTORE_API}/${name}:importDocuments`, {
         method: 'POST',

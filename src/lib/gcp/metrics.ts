@@ -1,5 +1,6 @@
 import { config } from '@/lib/config';
 import { getGcpAccessToken, isRunningOnGCP } from '@/lib/gcp/auth';
+import { gcpPath } from '@/lib/gcp/path';
 
 export interface MetricOptions {
   startTime?: Date;
@@ -67,7 +68,7 @@ async function getMetricSum(
     'aggregation.crossSeriesReducer': 'REDUCE_SUM',
   });
 
-  const url = `https://monitoring.googleapis.com/v3/projects/${gcpProjectId}/timeSeries?${queryParams.toString()}`;
+  const url = `https://monitoring.googleapis.com/v3/${gcpPath`projects/${gcpProjectId}`}/timeSeries?${queryParams.toString()}`;
 
   const response = await fetch(url, {
     headers: {

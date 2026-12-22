@@ -2,6 +2,7 @@ import { upsertSecret, getSecretValue } from './secrets';
 import { getRegionalEgressIps } from './networks';
 import { getProjectById } from '@/lib/db';
 import type { StorageConfig } from '@/types';
+import { gcpPath } from '@/lib/gcp/path';
 
 export interface SyncResult {
     success: boolean;
@@ -70,7 +71,7 @@ export async function syncExternalConnector(
                 if (!supabaseId) throw new Error('Supabase Reference ID is missing in metadata');
 
                 // 1. Fetch Connection String
-                const res = await fetch(`https://api.supabase.com/v1/projects/${supabaseId}/config/database`, {
+                const res = await fetch(`https://api.supabase.com/v1/${gcpPath`projects/${supabaseId}`}/config/database`, {
                     headers: { 'Authorization': `Bearer ${providerApiKey}` }
                 });
 
@@ -84,7 +85,7 @@ export async function syncExternalConnector(
 
                 // 2. Discover Tier
                 try {
-                    const projectRes = await fetch(`https://api.supabase.com/v1/projects/${supabaseId}`, {
+                    const projectRes = await fetch(`https://api.supabase.com/v1/${gcpPath`projects/${supabaseId}`}`, {
                         headers: { 'Authorization': `Bearer ${providerApiKey}` }
                     });
                     if (projectRes.ok) {
@@ -192,7 +193,7 @@ export async function syncExternalConnector(
                 if (!neonProjectId) throw new Error('Neon Project ID is missing');
 
                 // 1. Fetch Connection String
-                const res = await fetch(`https://console.neon.tech/api/v2/projects/${neonProjectId}/connection_uri?branch_id=main`, {
+                const res = await fetch(`https://console.neon.tech/api/v2/${gcpPath`projects/${neonProjectId}`}/connection_uri?branch_id=main`, {
                     headers: { 'Authorization': `Bearer ${providerApiKey}` }
                 });
 
@@ -206,7 +207,7 @@ export async function syncExternalConnector(
 
                 // 2. Discover Tier
                 try {
-                    const projectRes = await fetch(`https://console.neon.tech/api/v2/projects/${neonProjectId}`, {
+                    const projectRes = await fetch(`https://console.neon.tech/api/v2/${gcpPath`projects/${neonProjectId}`}`, {
                         headers: { 'Authorization': `Bearer ${providerApiKey}` }
                     });
                     if (projectRes.ok) {
@@ -220,7 +221,7 @@ export async function syncExternalConnector(
 
                 // 3. Phase 112: Discover Read-Replica Endpoints
                 try {
-                    const endpointsRes = await fetch(`https://console.neon.tech/api/v2/projects/${neonProjectId}/endpoints`, {
+                    const endpointsRes = await fetch(`https://console.neon.tech/api/v2/${gcpPath`projects/${neonProjectId}`}/endpoints`, {
                         headers: { 'Authorization': `Bearer ${providerApiKey}` }
                     });
                     if (endpointsRes.ok) {
@@ -355,13 +356,13 @@ export async function provisionExternalConnector(
         const neonProjectId = data.project.id;
 
         // Fetch connection string for main branch
-        const connRes = await fetch(`https://console.neon.tech/api/v2/projects/${neonProjectId}/connection_uri?branch_id=main`, {
+        const connRes = await fetch(`https://console.neon.tech/api/v2/${gcpPath`projects/${neonProjectId}`}/connection_uri?branch_id=main`, {
             headers: { 'Authorization': `Bearer ${providerApiKey}` }
         });
         const connData = await connRes.json();
 
         return {
-            operationName: `neon/projects/${neonProjectId}`,
+            operationName: `neon/${gcpPath`projects/${neonProjectId}`}`,
             connectionString: connData.connection_uri,
             metadata: {
                 neonProjectId,
@@ -393,7 +394,7 @@ export async function provisionExternalConnector(
         const supabaseId = data.id;
 
         return {
-            operationName: `supabase/projects/${supabaseId}`,
+            operationName: `supabase/${gcpPath`projects/${supabaseId}`}`,
             connectionString: `postgresql://postgres:${db_pass}@db.${supabaseId}.supabase.co:5432/postgres`,
             metadata: {
                 supabaseId,
@@ -436,7 +437,7 @@ export async function getExternalOperationStatus(
     try {
         if (operationName.startsWith('neon/')) {
             const neonProjectId = operationName.split('/').pop();
-            const res = await fetch(`https://console.neon.tech/api/v2/projects/${neonProjectId}`, {
+            const res = await fetch(`https://console.neon.tech/api/v2/${gcpPath`projects/${neonProjectId}`}`, {
                 headers: { 'Authorization': `Bearer ${providerApiKey}` }
             });
 
@@ -459,7 +460,7 @@ export async function getExternalOperationStatus(
 
         } else if (operationName.startsWith('supabase/')) {
             const supabaseId = operationName.split('/').pop();
-            const res = await fetch(`https://api.supabase.com/v1/projects/${supabaseId}`, {
+            const res = await fetch(`https://api.supabase.com/v1/${gcpPath`projects/${supabaseId}`}`, {
                 headers: { 'Authorization': `Bearer ${providerApiKey}` }
             });
 
@@ -670,7 +671,7 @@ export async function remediateFirewallDrift(
 
         if (storage.type === 'supabase') {
             const supabaseId = storage.metadata?.supabaseId as string;
-            const res = await fetch(`https://api.supabase.com/v1/projects/${supabaseId}/network-restrictions`, {
+            const res = await fetch(`https://api.supabase.com/v1/${gcpPath`projects/${supabaseId}`}/network-restrictions`, {
                 headers: { 'Authorization': `Bearer ${providerApiKey}` }
             });
             if (res.ok) {
@@ -679,7 +680,7 @@ export async function remediateFirewallDrift(
             }
         } else if (storage.type === 'neon') {
             const neonProjectId = storage.metadata?.neonProjectId as string;
-            const res = await fetch(`https://console.neon.tech/api/v2/projects/${neonProjectId}`, {
+            const res = await fetch(`https://console.neon.tech/api/v2/${gcpPath`projects/${neonProjectId}`}`, {
                 headers: { 'Authorization': `Bearer ${providerApiKey}` }
             });
             if (res.ok) {
@@ -717,7 +718,7 @@ export async function syncExternalFirewall(
             const supabaseId = storage.metadata?.supabaseId as string;
             if (!supabaseId) throw new Error('Supabase Reference ID missing');
 
-            const res = await fetch(`https://api.supabase.com/v1/projects/${supabaseId}/network-restrictions`, {
+            const res = await fetch(`https://api.supabase.com/v1/${gcpPath`projects/${supabaseId}`}/network-restrictions`, {
                 method: 'PATCH',
                 headers: {
                     'Authorization': `Bearer ${providerApiKey}`,
@@ -761,7 +762,7 @@ export async function syncExternalFirewall(
             if (!neonProjectId) throw new Error('Neon Project ID missing');
 
             // Neon V2 API handles IP allowlisting via nested project settings
-            const res = await fetch(`https://console.neon.tech/api/v2/projects/${neonProjectId}`, {
+            const res = await fetch(`https://console.neon.tech/api/v2/${gcpPath`projects/${neonProjectId}`}`, {
                 method: 'PATCH',
                 headers: {
                     'Authorization': `Bearer ${providerApiKey}`,

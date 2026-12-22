@@ -6,6 +6,7 @@ import { getGcpAccessToken, getGcpProjectNumber } from './auth';
 import type { StorageType } from '@/types';
 import net from 'net';
 import { URL } from 'url';
+import { gcpPath } from '@/lib/gcp/path';
 
 /**
  * Result of a connection validation check
@@ -287,7 +288,7 @@ export async function checkVpcScCompliance(
         // We attempt a lightweight metadata fetch. If it fails with VPC_SPC error, we know it's not aligned.
         // For Cloud SQL:
         if (type.includes('cloud-sql')) {
-            const res = await fetch(`https://sqladmin.googleapis.com/v1/projects/${projectId}/instances/${resourceName}`, {
+            const res = await fetch(`https://sqladmin.googleapis.com/v1/${gcpPath`projects/${projectId}/instances/${resourceName}`}`, {
                 headers: { Authorization: `Bearer ${accessToken}` }
             });
 
@@ -578,7 +579,7 @@ export async function diagnoseConnection(
                                 const projectNumber = await getGcpProjectNumber(gcpProjectId);
                                 const saEmail = projectNumber ? `${projectNumber}-compute@developer.gserviceaccount.com` : 'deployify-sa';
 
-                                const response = await fetch(`https://sqladmin.googleapis.com/v1/projects/${gcpProjectId}/instances/${instanceId}/users`, {
+                                const response = await fetch(`https://sqladmin.googleapis.com/v1/${gcpPath`projects/${gcpProjectId}/instances/${instanceId}`}/users`, {
                                     headers: { Authorization: `Bearer ${await getGcpAccessToken()}` }
                                 });
                                 if (response.ok) {

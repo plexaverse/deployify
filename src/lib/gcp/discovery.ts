@@ -3,6 +3,7 @@ import { config } from '@/lib/config';
 import { getSecretValue } from './secrets';
 import { classifyOrphan, classifyOrphanLegacy, isLegacyOrphanDetection } from './orphan-detection';
 import type { OrphanCandidate, OrphanContext } from './orphan-detection';
+import { gcpPath } from '@/lib/gcp/path';
 
 export interface DiscoveredResource {
     id: string;
@@ -95,7 +96,7 @@ export async function discoverResources(
 
     // 1. Discover Cloud SQL Instances
     try {
-        const sqlRes = await fetch(`https://sqladmin.googleapis.com/v1/projects/${targetProjectId}/instances`, {
+        const sqlRes = await fetch(`https://sqladmin.googleapis.com/v1/${gcpPath`projects/${targetProjectId}`}/instances`, {
             headers: { Authorization: `Bearer ${accessToken}` }
         });
         if (sqlRes.ok) {
@@ -129,7 +130,7 @@ export async function discoverResources(
 
     // 2. Discover Memorystore (Redis) Instances
     try {
-        const redisRes = await fetch(`https://redis.googleapis.com/v1/projects/${targetProjectId}/locations/-/instances`, {
+        const redisRes = await fetch(`https://redis.googleapis.com/v1/${gcpPath`projects/${targetProjectId}`}/locations/-/instances`, {
             headers: { Authorization: `Bearer ${accessToken}` }
         });
         if (redisRes.ok) {
@@ -166,7 +167,7 @@ export async function discoverResources(
 
     // 3. Discover Firestore Databases
     try {
-        const firestoreRes = await fetch(`https://firestore.googleapis.com/v1/projects/${targetProjectId}/databases`, {
+        const firestoreRes = await fetch(`https://firestore.googleapis.com/v1/${gcpPath`projects/${targetProjectId}`}/databases`, {
             headers: { Authorization: `Bearer ${accessToken}` }
         });
         if (firestoreRes.ok) {

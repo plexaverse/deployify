@@ -1,5 +1,6 @@
 import { getGcpAccessToken } from './auth';
 import { config } from '@/lib/config';
+import { gcpPath } from '@/lib/gcp/path';
 
 const ALLOYDB_API = 'https://alloydb.googleapis.com/v1';
 
@@ -45,7 +46,7 @@ export async function createCluster(
 
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const parent = `projects/${gcpProjectId}/locations/${region}`;
+    const parent = gcpPath`projects/${gcpProjectId}/locations/${region}`;
 
     const response = await fetch(`${ALLOYDB_API}/${parent}/clusters?clusterId=${clusterId}`, {
         method: 'POST',
@@ -54,7 +55,7 @@ export async function createCluster(
             'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-            network: `projects/${gcpProjectId}/global/networks/${vpcNetwork}`,
+            network: gcpPath`projects/${gcpProjectId}/global/networks/${vpcNetwork}`,
             initialUser: {
                 password: Math.random().toString(36).slice(-12) // Initial password (we use IAM auth mainly)
             }
@@ -88,7 +89,7 @@ export async function createInstance(
 
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const parent = `projects/${gcpProjectId}/locations/${region}/clusters/${clusterId}`;
+    const parent = gcpPath`projects/${gcpProjectId}/locations/${region}/clusters/${clusterId}`;
 
     // AlloyDB uses machine counts, e.g. 2, 4, 8 CPUs
     const cpuCount = tier.includes('small') ? 2 : (tier.includes('micro') ? 2 : 4);
@@ -164,7 +165,7 @@ export async function getInstance(
     if (process.env.MOCK_DB === 'true') {
         const gcpProjectId = config.gcp.projectId || 'mock-project';
         return {
-            name: `projects/${gcpProjectId}/locations/${region}/clusters/${clusterId}/instances/${instanceId}`,
+            name: gcpPath`projects/${gcpProjectId}/locations/${region}/clusters/${clusterId}/instances/${instanceId}`,
             displayName: instanceId,
             uid: 'mock-uid',
             createTime: new Date().toISOString(),
@@ -178,7 +179,7 @@ export async function getInstance(
 
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const name = `projects/${gcpProjectId}/locations/${region}/clusters/${clusterId}/instances/${instanceId}`;
+    const name = gcpPath`projects/${gcpProjectId}/locations/${region}/clusters/${clusterId}/instances/${instanceId}`;
 
     const response = await fetch(`${ALLOYDB_API}/${name}`, {
         headers: { Authorization: `Bearer ${accessToken}` },
@@ -205,7 +206,7 @@ export async function deleteInstance(
 
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const name = `projects/${gcpProjectId}/locations/${region}/clusters/${clusterId}/instances/${instanceId}`;
+    const name = gcpPath`projects/${gcpProjectId}/locations/${region}/clusters/${clusterId}/instances/${instanceId}`;
 
     const response = await fetch(`${ALLOYDB_API}/${name}`, {
         method: 'DELETE',
@@ -233,7 +234,7 @@ export async function deleteCluster(
 
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const name = `projects/${gcpProjectId}/locations/${region}/clusters/${clusterId}`;
+    const name = gcpPath`projects/${gcpProjectId}/locations/${region}/clusters/${clusterId}`;
 
     const response = await fetch(`${ALLOYDB_API}/${name}`, {
         method: 'DELETE',

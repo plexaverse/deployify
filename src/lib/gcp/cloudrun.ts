@@ -1,5 +1,6 @@
 import { config } from '@/lib/config';
 import { generateServiceName } from '@/lib/utils';
+import { gcpPath } from '@/lib/gcp/path';
 
 const CLOUD_RUN_API = 'https://run.googleapis.com/v2';
 
@@ -32,7 +33,7 @@ export async function getService(
 ): Promise<CloudRunService | null> {
     const region = projectRegion || config.gcp.region || process.env.GCP_REGION || 'asia-south1';
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
-    const fullName = `projects/${gcpProjectId}/locations/${region}/services/${serviceName}`;
+    const fullName = gcpPath`projects/${gcpProjectId}/locations/${region}/services/${serviceName}`;
 
     const response = await fetch(
         `${CLOUD_RUN_API}/${fullName}`,
@@ -72,7 +73,7 @@ export async function deleteService(
 ): Promise<void> {
     const region = projectRegion || config.gcp.region || process.env.GCP_REGION || 'asia-south1';
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
-    const fullName = `projects/${gcpProjectId}/locations/${region}/services/${serviceName}`;
+    const fullName = gcpPath`projects/${gcpProjectId}/locations/${region}/services/${serviceName}`;
 
     const response = await fetch(
         `${CLOUD_RUN_API}/${fullName}`,
@@ -99,7 +100,7 @@ export async function listServices(
 ): Promise<CloudRunService[]> {
     const region = projectRegion || config.gcp.region || process.env.GCP_REGION || 'asia-south1';
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
-    const parent = `projects/${gcpProjectId}/locations/${region}`;
+    const parent = gcpPath`projects/${gcpProjectId}/locations/${region}`;
 
     const response = await fetch(
         `${CLOUD_RUN_API}/${parent}/services?filter=metadata.name:${prefix}*`,
@@ -184,7 +185,7 @@ export async function updateTrafficTag(
 
     const region = projectRegion || config.gcp.region || process.env.GCP_REGION || 'asia-south1';
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
-    const fullName = `projects/${gcpProjectId}/locations/${region}/services/${serviceName}`;
+    const fullName = gcpPath`projects/${gcpProjectId}/locations/${region}/services/${serviceName}`;
 
     const response = await fetch(
         `${CLOUD_RUN_API}/${fullName}`,
@@ -216,7 +217,7 @@ export async function updateTraffic(
 ): Promise<void> {
     const region = projectRegion || config.gcp.region || process.env.GCP_REGION || 'asia-south1';
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
-    const fullName = `projects/${gcpProjectId}/locations/${region}/services/${serviceName}`;
+    const fullName = gcpPath`projects/${gcpProjectId}/locations/${region}/services/${serviceName}`;
 
     const response = await fetch(
         `${CLOUD_RUN_API}/${fullName}`,
@@ -262,7 +263,7 @@ export async function refreshService(
 ): Promise<void> {
     const region = projectRegion || config.gcp.region || process.env.GCP_REGION || 'asia-south1';
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
-    const fullName = `projects/${gcpProjectId}/locations/${region}/services/${serviceName}`;
+    const fullName = gcpPath`projects/${gcpProjectId}/locations/${region}/services/${serviceName}`;
 
     // Cloud Run V2 PATCH allows updating annotations to trigger a new revision
     const response = await fetch(

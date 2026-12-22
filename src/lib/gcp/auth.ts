@@ -1,3 +1,4 @@
+import { gcpPath } from '@/lib/gcp/path';
 /**
  * GCP Authentication Utilities
  */
@@ -59,7 +60,7 @@ export async function getGcpProjectNumber(projectId: string): Promise<string | n
     try {
         const token = await getGcpAccessToken();
         const response = await fetch(
-            `https://cloudresourcemanager.googleapis.com/v1/projects/${projectId}`,
+            `https://cloudresourcemanager.googleapis.com/v1/${gcpPath`projects/${projectId}`}`,
             { headers: { Authorization: `Bearer ${token}` } }
         );
 

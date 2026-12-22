@@ -3,7 +3,8 @@ import { sanitizeClientMetadata } from '@/lib/storage-metadata';
 import { getSession } from '@/lib/auth';
 import { createProject, getProjectBySlug, listProjectsByTeam, listPersonalProjects, listTeamsForUser, getTeamMembership, updateProject } from '@/lib/db';
 import { getRepo, createRepoWebhook, detectFramework } from '@/lib/github';
-import { slugify, parseRepoFullName, generateId, validateConnectionString, validateRootDirectory } from '@/lib/utils';
+import { slugify, parseRepoFullName, generateId, validateConnectionString, validateRootDirectory, isValidGcpRegion } from '@/lib/utils';
+import { validateConnectorInput } from '@/lib/storage-input';
 import { securityHeaders } from '@/lib/security';
 import { logAuditEvent } from '@/lib/audit';
 import { encrypt } from '@/lib/crypto';
@@ -105,6 +106,25 @@ export async function POST(request: NextRequest) {
                 { error: rootDirValidation.error },
                 { status: 400, headers: securityHeaders }
             );
+        }
+
+        // The region becomes part of every Google Cloud address used for this project,
+        // including the ones that delete things. PATCH has the same check.
+        if (!isValidGcpRegion(region)) {
+            return NextResponse.json(
+                { error: 'Invalid region' },
+                { status: 400, headers: securityHeaders }
+            );
+        }
+
+        for (const connector of Array.isArray(inputStorageConfigs) ? inputStorageConfigs : []) {
+            const connectorError = validateConnectorInput(connector || {});
+            if (connectorError) {
+                return NextResponse.json(
+                    { error: `${connector?.name || 'Database'}: ${connectorError}` },
+                    { status: 400, headers: securityHeaders }
+                );
+            }
         }
 
         // Verify team membership if creating project in a team

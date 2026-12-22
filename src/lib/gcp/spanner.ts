@@ -1,5 +1,6 @@
 import { getGcpAccessToken } from './auth';
 import { config } from '@/lib/config';
+import { gcpPath } from '@/lib/gcp/path';
 
 const SPANNER_API = 'https://spanner.googleapis.com/v1';
 
@@ -24,7 +25,7 @@ export async function createSpannerInstance(
 
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const parent = `projects/${gcpProjectId}`;
+    const parent = gcpPath`projects/${gcpProjectId}`;
 
     // Spanner requires a specific instance config for the region
     // Common regional config pattern: regional-us-central1
@@ -84,7 +85,7 @@ export async function createSpannerDatabase(
 
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const parent = `projects/${gcpProjectId}/instances/${instanceId}`;
+    const parent = gcpPath`projects/${gcpProjectId}/instances/${instanceId}`;
 
     const response = await fetch(`${SPANNER_API}/${parent}/databases`, {
         method: 'POST',
@@ -146,7 +147,7 @@ export async function getInstance(instanceId: string, projectId?: string): Promi
 
     const gcpProjectId = projectId || config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const name = `projects/${gcpProjectId}/instances/${instanceId}`;
+    const name = gcpPath`projects/${gcpProjectId}/instances/${instanceId}`;
 
     const response = await fetch(`${SPANNER_API}/${name}`, {
         headers: { Authorization: `Bearer ${accessToken}` },
@@ -167,7 +168,7 @@ export async function deleteInstance(instanceId: string, projectId?: string): Pr
 
     const gcpProjectId = projectId || config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const name = `projects/${gcpProjectId}/instances/${instanceId}`;
+    const name = gcpPath`projects/${gcpProjectId}/instances/${instanceId}`;
 
     const response = await fetch(`${SPANNER_API}/${name}`, {
         method: 'DELETE',

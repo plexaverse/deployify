@@ -3,6 +3,7 @@ import { getSession } from '@/lib/auth';
 import { checkProjectAccess } from '@/middleware/rbac';
 import { discoverResources } from '@/lib/gcp/discovery';
 import { checkResourceOwnership, isDiscoveryVisible } from '@/lib/gcp/resource-ownership';
+import { isGcpProjectId } from '@/lib/gcp/path';
 
 /**
  * GET - Discover database resources in a GCP project
@@ -20,6 +21,10 @@ export async function GET(request: NextRequest) {
 
         if (!projectId) {
             return NextResponse.json({ error: 'Deployify Project ID is required' }, { status: 400 });
+        }
+
+        if (gcpProjectId && !isGcpProjectId(gcpProjectId)) {
+            return NextResponse.json({ error: 'Google Cloud project ID is not valid' }, { status: 400 });
         }
 
         // 1. Verify user has access to the Deployify project
@@ -90,6 +95,10 @@ export async function DELETE(request: NextRequest) {
 
         if (!projectId || !resourceId || !resourceType) {
             return NextResponse.json({ error: 'Project ID, Resource ID, and Resource Type are required' }, { status: 400 });
+        }
+
+        if (gcpProjectId && !isGcpProjectId(gcpProjectId)) {
+            return NextResponse.json({ error: 'Google Cloud project ID is not valid' }, { status: 400 });
         }
 
         // 1. Verify user has access to the Deployify project

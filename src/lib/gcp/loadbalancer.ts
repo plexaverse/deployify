@@ -1,5 +1,6 @@
 import { config } from '@/lib/config';
 import { getGcpAccessToken } from './auth';
+import { gcpPath } from '@/lib/gcp/path';
 
 const COMPUTE_API = 'https://compute.googleapis.com/compute/v1';
 
@@ -21,7 +22,7 @@ export async function createGlobalLoadBalancer(
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
     const prefix = `dfy-${serviceName}`;
-    const projectUrl = `${COMPUTE_API}/projects/${gcpProjectId}`;
+    const projectUrl = `${COMPUTE_API}/${gcpPath`projects/${gcpProjectId}`}`;
 
     console.log(`[Deployify Edge] Orchestrating Global Load Balancer for ${serviceName} in ${region}`);
 
@@ -122,7 +123,7 @@ export async function enableCloudCdn(backendServiceName: string): Promise<void> 
 
     console.log(`[Deployify Edge] Enabling Cloud CDN for ${backendServiceName}`);
 
-    const url = `${COMPUTE_API}/projects/${gcpProjectId}/global/backendServices/${backendServiceName}`;
+    const url = `${COMPUTE_API}/${gcpPath`projects/${gcpProjectId}/global/backendServices/${backendServiceName}`}`;
 
     const response = await fetch(url, {
         method: 'PATCH',

@@ -5,6 +5,7 @@ import { getGcpAccessToken } from './auth';
 import { config } from '@/lib/config';
 import { getProxyOrchestrationCommand } from './cloudsql';
 import { getRepoContents } from '../github';
+import { gcpPath } from '@/lib/gcp/path';
 
 const CLOUD_BUILD_API = 'https://cloudbuild.googleapis.com/v1';
 
@@ -341,7 +342,7 @@ export async function runMigration(
     const buildConfig = {
         source: {
             connectedRepository: {
-                repository: `projects/${gcpProjectId}/locations/${region}/connections/deployify-github/repositories/${repoName}`,
+                repository: `${gcpPath`projects/${gcpProjectId}/locations/${region}`}/connections/deployify-github/repositories/${repoName}`,
                 revision: commitSha,
             },
         },
@@ -353,7 +354,7 @@ export async function runMigration(
     };
 
     const response = await fetch(
-        `${CLOUD_BUILD_API}/projects/${gcpProjectId}/locations/${region}/builds`,
+        `${CLOUD_BUILD_API}/${gcpPath`projects/${gcpProjectId}/locations/${region}`}/builds`,
         {
             method: 'POST',
             headers: {
@@ -418,7 +419,7 @@ export async function runRollback(
     const buildConfig = {
         source: {
             connectedRepository: {
-                repository: `projects/${gcpProjectId}/locations/${region}/connections/deployify-github/repositories/${repoName}`,
+                repository: `${gcpPath`projects/${gcpProjectId}/locations/${region}`}/connections/deployify-github/repositories/${repoName}`,
                 revision: commitSha,
             },
         },
@@ -440,7 +441,7 @@ export async function runRollback(
     };
 
     const response = await fetch(
-        `${CLOUD_BUILD_API}/projects/${gcpProjectId}/locations/${region}/builds`,
+        `${CLOUD_BUILD_API}/${gcpPath`projects/${gcpProjectId}/locations/${region}`}/builds`,
         {
             method: 'POST',
             headers: {

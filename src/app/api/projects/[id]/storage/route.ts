@@ -16,6 +16,8 @@ import { deriveTopology } from '@/lib/gcp/topology';
 import { config } from '@/lib/config';
 import { checkStorageProvisionGate } from '@/lib/billing/provision-gate';
 import type { StorageConfig } from '@/types';
+import { validateConnectorInput } from '@/lib/storage-input';
+import { isSafeGcpSegment } from '@/lib/gcp/path';
 
 // Generate unique ID for storage configs
 function generateStorageId(): string {
@@ -98,6 +100,11 @@ export async function POST(
             return NextResponse.json({ error: 'Type and name are required' }, { status: 400 });
         }
 
+        const inputError = validateConnectorInput({ region, metadata, providerProjectId, branchingSettings });
+        if (inputError) {
+            return NextResponse.json({ error: inputError }, { status: 400 });
+        }
+
         const storageId = generateStorageId();
         let finalConnectionString = connectionString;
         let connectionStringSecretId: string | undefined;
@@ -136,7 +143,10 @@ export async function POST(
             // once a resource was actually provisioned. Persisting it unconditionally let a
             // tenant launder a victim's instance name through the server into a key that
             // resolveOwnedResourceNames() trusts.
-            const candidateResourceName = name.toLowerCase().replace(/\s+/g, '-');
+            const candidateResourceName = String(name).toLowerCase().replace(/\s+/g, '-');
+            if (!isSafeGcpSegment(candidateResourceName)) {
+                return NextResponse.json({ error: 'Name can only contain letters, numbers, spaces, - and _.' }, { status: 400 });
+            }
             resourceName = candidateResourceName;
 
             try {
@@ -477,6 +487,17 @@ export async function PATCH(
         }
 
         const storage = storageConfigs[index];
+
+        const inputError = validateConnectorInput({ metadata, providerProjectId, branchingSettings }, storage);
+        if (inputError) {
+            return NextResponse.json({ error: inputError }, { status: 400 });
+        }
+
+        // A provisioned resource cannot move region through a settings edit, and the stored
+        // region is part of the address of every later call. Keep the one it was created in.
+        if (metadata && storage.metadata?.resourceName && storage.metadata?.region) {
+            delete metadata.region;
+        }
 
         // The type decides which GCP API resourceName and replica names are sent to. Changing
         // it on a connector that has them would aim, say, a BigQuery dataset's name at the

@@ -1,5 +1,6 @@
 import { getGcpAccessToken } from './auth';
 import { config } from '@/lib/config';
+import { gcpPath } from '@/lib/gcp/path';
 
 const MEMORYSTORE_API = 'https://redis.googleapis.com/v1';
 
@@ -20,9 +21,9 @@ export async function createInstance(
 
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const parent = `projects/${gcpProjectId}/locations/${region}`;
+    const parent = gcpPath`projects/${gcpProjectId}/locations/${region}`;
     const network = options.authorizedNetwork || 'default';
-    const networkPath = network.includes('/') ? network : `projects/${gcpProjectId}/global/networks/${network}`;
+    const networkPath = network.includes('/') ? network : gcpPath`projects/${gcpProjectId}/global/networks/${network}`;
 
     const response = await fetch(`${MEMORYSTORE_API}/${parent}/instances?instanceId=${instanceName}`, {
         method: 'POST',
@@ -95,7 +96,7 @@ export async function deleteInstance(
 
     const gcpProjectId = projectId || config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const name = `projects/${gcpProjectId}/locations/${region}/instances/${instanceName}`;
+    const name = gcpPath`projects/${gcpProjectId}/locations/${region}/instances/${instanceName}`;
 
     const response = await fetch(`${MEMORYSTORE_API}/${name}`, {
         method: 'DELETE',
@@ -123,7 +124,7 @@ export async function getInstance(
 
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const name = `projects/${gcpProjectId}/locations/${region}/instances/${instanceName}`;
+    const name = gcpPath`projects/${gcpProjectId}/locations/${region}/instances/${instanceName}`;
 
     const response = await fetch(`${MEMORYSTORE_API}/${name}`, {
         headers: { Authorization: `Bearer ${accessToken}` },
@@ -169,7 +170,7 @@ export async function updateInstanceSettings(
 
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const name = `projects/${gcpProjectId}/locations/${region}/instances/${instanceName}`;
+    const name = gcpPath`projects/${gcpProjectId}/locations/${region}/instances/${instanceName}`;
 
     const updateMask: string[] = [];
     const body: Record<string, unknown> = {};
@@ -215,7 +216,7 @@ export async function exportInstance(
 
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const name = `projects/${gcpProjectId}/locations/${region}/instances/${instanceName}`;
+    const name = gcpPath`projects/${gcpProjectId}/locations/${region}/instances/${instanceName}`;
 
     const response = await fetch(`${MEMORYSTORE_API}/${name}:export`, {
         method: 'POST',
@@ -254,7 +255,7 @@ export async function importInstance(
 
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
-    const name = `projects/${gcpProjectId}/locations/${region}/instances/${instanceName}`;
+    const name = gcpPath`projects/${gcpProjectId}/locations/${region}/instances/${instanceName}`;
 
     const response = await fetch(`${MEMORYSTORE_API}/${name}:import`, {
         method: 'POST',

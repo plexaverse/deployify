@@ -1,4 +1,5 @@
 import { getGcpAccessToken } from './auth';
+import { gcpPath } from '@/lib/gcp/path';
 
 
 const CRM_API = 'https://cloudresourcemanager.googleapis.com/v1';
@@ -94,7 +95,7 @@ export async function getProjectIamPolicy(projectId: string): Promise<any> {
     }
 
     const accessToken = await getGcpAccessToken();
-    const res = await fetch(`${CRM_API}/projects/${projectId}:getIamPolicy`, {
+    const res = await fetch(`${CRM_API}/${gcpPath`projects/${projectId}`}:getIamPolicy`, {
         method: 'POST',
         headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -143,7 +144,7 @@ export async function revokeProjectRole(
         if (!roleFound) return true; // Already gone
 
         // Set updated IAM policy
-        const setPolicyRes = await fetch(`${CRM_API}/projects/${projectId}:setIamPolicy`, {
+        const setPolicyRes = await fetch(`${CRM_API}/${gcpPath`projects/${projectId}`}:setIamPolicy`, {
             method: 'POST',
             headers: {
                 Authorization: `Bearer ${accessToken}`,
@@ -203,7 +204,7 @@ export async function grantProjectRole(
         }
 
         // 3. Set updated IAM policy
-        const setPolicyRes = await fetch(`${CRM_API}/projects/${projectId}:setIamPolicy`, {
+        const setPolicyRes = await fetch(`${CRM_API}/${gcpPath`projects/${projectId}`}:setIamPolicy`, {
             method: 'POST',
             headers: {
                 Authorization: `Bearer ${accessToken}`,

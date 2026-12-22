@@ -15,6 +15,7 @@ import {
 import { pickRepoBindingOwner, REPO_COLLISION_SCAN_LIMIT } from '@/lib/repo-binding';
 import { config } from '@/lib/config';
 import type { QueryDocumentSnapshot, DocumentData, DocumentSnapshot, Firestore } from 'firebase-admin/firestore';
+import { gcpPath } from '@/lib/gcp/path';
 // ============= User Operations =============
 
 export async function createUser(userData: Omit<User, 'id' | 'createdAt' | 'updatedAt'>): Promise<User> {
@@ -428,10 +429,10 @@ export async function getEnvVarsForDeployment(
 
                 // Construct full resource name if providerProjectId is specified and it's not already a full path
                 if (storage.providerProjectId && !secretId.startsWith('projects/')) {
-                    secretId = `projects/${storage.providerProjectId}/secrets/${secretId}`;
+                    secretId = gcpPath`projects/${storage.providerProjectId}/secrets/${secretId}`;
                 } else if (!secretId.startsWith('projects/')) {
                     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
-                    secretId = `projects/${gcpProjectId}/secrets/${secretId}`;
+                    secretId = gcpPath`projects/${gcpProjectId}/secrets/${secretId}`;
                 }
 
                 runtimeSecrets[envKey] = secretId;

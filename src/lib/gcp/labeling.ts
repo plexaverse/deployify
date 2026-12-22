@@ -2,6 +2,7 @@ import { getGcpAccessToken } from './auth';
 import { resolveManagedResourceName } from '@/lib/gcp/resource-ownership';
 import { config } from '@/lib/config';
 import type { StorageConfig, Project } from '@/types';
+import { gcpPath } from '@/lib/gcp/path';
 
 /**
  * Synchronize Deployify project metadata to GCP resource labels for cost attribution
@@ -64,7 +65,7 @@ async function syncCloudSqlLabels(
     labels: Record<string, string>
 ): Promise<{ success: boolean; error?: string }> {
     const accessToken = await getGcpAccessToken();
-    const url = `https://sqladmin.googleapis.com/v1/projects/${projectId}/instances/${instanceId}`;
+    const url = `https://sqladmin.googleapis.com/v1/${gcpPath`projects/${projectId}/instances/${instanceId}`}`;
 
     const response = await fetch(url, {
         method: 'PATCH',
@@ -96,7 +97,7 @@ async function syncMemorystoreLabels(
     labels: Record<string, string>
 ): Promise<{ success: boolean; error?: string }> {
     const accessToken = await getGcpAccessToken();
-    const name = `projects/${projectId}/locations/${region}/instances/${instanceId}`;
+    const name = gcpPath`projects/${projectId}/locations/${region}/instances/${instanceId}`;
     const url = `https://redis.googleapis.com/v1/${name}?updateMask=labels`;
 
     const response = await fetch(url, {

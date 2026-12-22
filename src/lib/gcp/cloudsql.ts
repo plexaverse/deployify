@@ -5,6 +5,7 @@ import { config } from '@/lib/config';
 import type { Backup } from '@/types';
 import { Client as PgClient } from 'pg';
 import mysql from 'mysql2/promise';
+import { gcpPath } from '@/lib/gcp/path';
 
 const CLOUD_SQL_API = 'https://sqladmin.googleapis.com/v1';
 
@@ -51,7 +52,7 @@ export async function createInstance(
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
 
-    const response = await fetch(`${CLOUD_SQL_API}/projects/${gcpProjectId}/instances`, {
+    const response = await fetch(`${CLOUD_SQL_API}/${gcpPath`projects/${gcpProjectId}`}/instances`, {
         method: 'POST',
         headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -117,7 +118,7 @@ export async function createDatabase(
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
 
-    const response = await fetch(`${CLOUD_SQL_API}/projects/${gcpProjectId}/instances/${instanceName}/databases`, {
+    const response = await fetch(`${CLOUD_SQL_API}/${gcpPath`projects/${gcpProjectId}/instances/${instanceName}`}/databases`, {
         method: 'POST',
         headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -144,7 +145,7 @@ export async function exportInstance(
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
 
-    const response = await fetch(`${CLOUD_SQL_API}/projects/${gcpProjectId}/instances/${instanceName}/export`, {
+    const response = await fetch(`${CLOUD_SQL_API}/${gcpPath`projects/${gcpProjectId}/instances/${instanceName}`}/export`, {
         method: 'POST',
         headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -179,7 +180,7 @@ export async function importInstance(
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
 
-    const response = await fetch(`${CLOUD_SQL_API}/projects/${gcpProjectId}/instances/${instanceName}/import`, {
+    const response = await fetch(`${CLOUD_SQL_API}/${gcpPath`projects/${gcpProjectId}/instances/${instanceName}`}/import`, {
         method: 'POST',
         headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -212,7 +213,7 @@ export async function deleteDatabase(
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
 
-    const response = await fetch(`${CLOUD_SQL_API}/projects/${gcpProjectId}/instances/${instanceName}/databases/${databaseName}`, {
+    const response = await fetch(`${CLOUD_SQL_API}/${gcpPath`projects/${gcpProjectId}/instances/${instanceName}/databases/${databaseName}`}`, {
         method: 'DELETE',
         headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -239,7 +240,7 @@ export async function listBackups(instanceName: string): Promise<Backup[]> {
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
 
-    const response = await fetch(`${CLOUD_SQL_API}/projects/${gcpProjectId}/instances/${instanceName}/backupRuns`, {
+    const response = await fetch(`${CLOUD_SQL_API}/${gcpPath`projects/${gcpProjectId}/instances/${instanceName}`}/backupRuns`, {
         headers: { Authorization: `Bearer ${accessToken}` },
     });
 
@@ -271,7 +272,7 @@ export async function createReadReplica(
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
 
-    const response = await fetch(`${CLOUD_SQL_API}/projects/${gcpProjectId}/instances`, {
+    const response = await fetch(`${CLOUD_SQL_API}/${gcpPath`projects/${gcpProjectId}`}/instances`, {
         method: 'POST',
         headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -343,7 +344,7 @@ export async function promoteReplica(
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
 
-    const response = await fetch(`${CLOUD_SQL_API}/projects/${gcpProjectId}/instances/${instanceName}/promote`, {
+    const response = await fetch(`${CLOUD_SQL_API}/${gcpPath`projects/${gcpProjectId}/instances/${instanceName}`}/promote`, {
         method: 'POST',
         headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -379,7 +380,7 @@ export async function createBackup(instanceName: string, description?: string): 
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
 
-    const response = await fetch(`${CLOUD_SQL_API}/projects/${gcpProjectId}/instances/${instanceName}/backupRuns`, {
+    const response = await fetch(`${CLOUD_SQL_API}/${gcpPath`projects/${gcpProjectId}/instances/${instanceName}`}/backupRuns`, {
         method: 'POST',
         headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -414,7 +415,7 @@ export async function restoreBackup(
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
 
-    const response = await fetch(`${CLOUD_SQL_API}/projects/${gcpProjectId}/instances/${instanceName}/restoreBackup`, {
+    const response = await fetch(`${CLOUD_SQL_API}/${gcpPath`projects/${gcpProjectId}/instances/${instanceName}`}/restoreBackup`, {
         method: 'POST',
         headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -528,7 +529,7 @@ export async function updateInstanceSettings(
         }
     }
 
-    const response = await fetch(`${CLOUD_SQL_API}/projects/${gcpProjectId}/instances/${instanceName}`, {
+    const response = await fetch(`${CLOUD_SQL_API}/${gcpPath`projects/${gcpProjectId}/instances/${instanceName}`}`, {
         method: 'PATCH',
         headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -591,7 +592,7 @@ export async function updateBackupPolicy(
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
 
-    const response = await fetch(`${CLOUD_SQL_API}/projects/${gcpProjectId}/instances/${instanceName}`, {
+    const response = await fetch(`${CLOUD_SQL_API}/${gcpPath`projects/${gcpProjectId}/instances/${instanceName}`}`, {
         method: 'PATCH',
         headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -640,7 +641,7 @@ export async function getInstance(instanceName: string, projectId?: string): Pro
     const gcpProjectId = projectId || config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
 
-    const response = await fetch(`${CLOUD_SQL_API}/projects/${gcpProjectId}/instances/${instanceName}`, {
+    const response = await fetch(`${CLOUD_SQL_API}/${gcpPath`projects/${gcpProjectId}/instances/${instanceName}`}`, {
         headers: { Authorization: `Bearer ${accessToken}` },
     });
 
@@ -674,7 +675,7 @@ export async function createUser(
 
     const isServiceAccount = username.endsWith('.gserviceaccount.com');
 
-    const response = await fetch(`${CLOUD_SQL_API}/projects/${gcpProjectId}/instances/${instanceName}/users`, {
+    const response = await fetch(`${CLOUD_SQL_API}/${gcpPath`projects/${gcpProjectId}/instances/${instanceName}`}/users`, {
         method: 'POST',
         headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -712,7 +713,7 @@ export async function ensureEphemeralDatabase(
     const accessToken = await getGcpAccessToken();
 
     // 1. Check if target database exists
-    const checkResponse = await fetch(`${CLOUD_SQL_API}/projects/${gcpProjectId}/instances/${instanceName}/databases/${databaseName}`, {
+    const checkResponse = await fetch(`${CLOUD_SQL_API}/${gcpPath`projects/${gcpProjectId}/instances/${instanceName}/databases/${databaseName}`}`, {
         headers: { Authorization: `Bearer ${accessToken}` },
     });
 
@@ -793,7 +794,7 @@ export async function migrateInstanceToRegion(
     const accessToken = await getGcpAccessToken();
     const newName = targetInstanceName || `${instanceName}-${targetRegion}`;
 
-    const response = await fetch(`${CLOUD_SQL_API}/projects/${gcpProjectId}/instances/${instanceName}/clone`, {
+    const response = await fetch(`${CLOUD_SQL_API}/${gcpPath`projects/${gcpProjectId}/instances/${instanceName}`}/clone`, {
         method: 'POST',
         headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -836,7 +837,7 @@ export async function cloneInstance(
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
 
-    const response = await fetch(`${CLOUD_SQL_API}/projects/${gcpProjectId}/instances/clone`, {
+    const response = await fetch(`${CLOUD_SQL_API}/${gcpPath`projects/${gcpProjectId}`}/instances/clone`, {
         method: 'POST',
         headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -1162,7 +1163,7 @@ export async function deleteInstance(instanceName: string, projectId?: string): 
     const gcpProjectId = projectId || config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const accessToken = await getGcpAccessToken();
 
-    const response = await fetch(`${CLOUD_SQL_API}/projects/${gcpProjectId}/instances/${instanceName}`, {
+    const response = await fetch(`${CLOUD_SQL_API}/${gcpPath`projects/${gcpProjectId}/instances/${instanceName}`}`, {
         method: 'DELETE',
         headers: {
             Authorization: `Bearer ${accessToken}`,

@@ -1,5 +1,6 @@
 import { config } from '@/lib/config';
 import { getGcpAccessToken } from '@/lib/gcp/auth';
+import { gcpPath } from '@/lib/gcp/path';
 
 const ARTIFACT_REGISTRY_API = 'https://artifactregistry.googleapis.com/v1';
 
@@ -19,7 +20,7 @@ export async function ensureImageRepositoryExists(region: string): Promise<void>
     const accessToken = await getGcpAccessToken();
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const repository = config.gcp.artifactRegistry;
-    const parent = `projects/${gcpProjectId}/locations/${region}`;
+    const parent = gcpPath`projects/${gcpProjectId}/locations/${region}`;
 
     const existing = await fetch(`${ARTIFACT_REGISTRY_API}/${parent}/repositories/${repository}`, {
         headers: { 'Authorization': `Bearer ${accessToken}` },
@@ -103,7 +104,7 @@ export async function deleteProjectImages(
     const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     const repository = config.gcp.artifactRegistry;
 
-    const fullName = `projects/${gcpProjectId}/locations/${region}/repositories/${repository}/packages/${serviceName}`;
+    const fullName = gcpPath`projects/${gcpProjectId}/locations/${region}/repositories/${repository}/packages/${serviceName}`;
 
 
     const response = await fetch(
@@ -137,7 +138,7 @@ export async function pruneProjectImages(
         const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
         const repository = config.gcp.artifactRegistry;
 
-        const packagePath = `projects/${gcpProjectId}/locations/${region}/repositories/${repository}/packages/${serviceName}`;
+        const packagePath = gcpPath`projects/${gcpProjectId}/locations/${region}/repositories/${repository}/packages/${serviceName}`;
 
         // 1. List all versions
         const response = await fetch(

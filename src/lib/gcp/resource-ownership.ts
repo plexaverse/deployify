@@ -1,6 +1,7 @@
 import { config } from '@/lib/config';
 import { getGcpAccessToken } from './auth';
 import type { Project, StorageConfig } from '@/types';
+import { gcpPath, isSafeGcpSegment } from '@/lib/gcp/path';
 
 /**
  * Ownership guard for shared-GCP-project resources.
@@ -187,9 +188,10 @@ export async function adoptResourceNameFromGcp(
     // Only families whose labels we can actually read can be adopted safely.
     if (!family) return null;
 
-    const gcpProjectId = storage.providerProjectId
-        || config.gcp.projectId
-        || process.env.GCP_PROJECT_ID;
+    // Always the platform's own project. The adopted name is only ever used there, so a label
+    // read from anywhere else proves nothing: storage.providerProjectId is typed by the tenant,
+    // who can label an instance of the same name in a project they control.
+    const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     if (!gcpProjectId) return null;
 
     const region = (storage.metadata?.region as string) || project.region || null;
@@ -289,11 +291,15 @@ export async function fetchDeployifyProjectLabel(
     region: string | null,
     gcpProjectId: string
 ): Promise<string | null> {
+    // A name that is not one plain path segment cannot be a real resource, and must not be
+    // able to steer this lookup at a different one.
+    if (![resourceId, gcpProjectId, region || 'none'].every(isSafeGcpSegment)) return null;
+
     const accessToken = await getGcpAccessToken();
 
     if (resourceType === 'cloud-sql') {
         const res = await fetch(
-            `https://sqladmin.googleapis.com/v1/projects/${gcpProjectId}/instances/${encodeURIComponent(resourceId)}`,
+            `https://sqladmin.googleapis.com/v1/${gcpPath`projects/${gcpProjectId}`}/instances/${encodeURIComponent(resourceId)}`,
             { headers: { Authorization: `Bearer ${accessToken}` } }
         );
         if (!res.ok) return null;
@@ -303,7 +309,7 @@ export async function fetchDeployifyProjectLabel(
 
     if (resourceType === 'memorystore-redis') {
         if (!region) return null;
-        const name = `projects/${gcpProjectId}/locations/${region}/instances/${encodeURIComponent(resourceId)}`;
+        const name = `${gcpPath`projects/${gcpProjectId}/locations/${region}`}/instances/${encodeURIComponent(resourceId)}`;
         const res = await fetch(`https://redis.googleapis.com/v1/${name}`, {
             headers: { Authorization: `Bearer ${accessToken}` },
         });
@@ -314,7 +320,7 @@ export async function fetchDeployifyProjectLabel(
 
     if (resourceType === 'bigquery') {
         const res = await fetch(
-            `https://bigquery.googleapis.com/bigquery/v2/projects/${gcpProjectId}/datasets/${encodeURIComponent(resourceId)}`,
+            `https://bigquery.googleapis.com/bigquery/v2/${gcpPath`projects/${gcpProjectId}`}/datasets/${encodeURIComponent(resourceId)}`,
             { headers: { Authorization: `Bearer ${accessToken}` } }
         );
         if (!res.ok) return null;
@@ -323,7 +329,7 @@ export async function fetchDeployifyProjectLabel(
     }
 
     if (resourceType === 'cloud-spanner') {
-        const name = `projects/${gcpProjectId}/instances/${encodeURIComponent(resourceId)}`;
+        const name = `${gcpPath`projects/${gcpProjectId}`}/instances/${encodeURIComponent(resourceId)}`;
         const res = await fetch(`https://spanner.googleapis.com/v1/${name}`, {
             headers: { Authorization: `Bearer ${accessToken}` },
         });
@@ -447,16 +453,16 @@ export function isDiscoveryVisible(
         return true;
     }
 
+    const owner = resource.metadata?.deployifyProjectId;
+    if (owner && owner !== sanitizeLabel(project.id) && !ownsResource(project, resource.type, resource.id)) {
+        // Provably someone else's - hide it, whichever GCP project was asked for.
+        return false;
+    }
+
     const platformProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
     if (targetGcpProjectId && targetGcpProjectId !== platformProjectId) return true;
 
-    if (ownsResource(project, resource.type, resource.id)) return true;
-
-    const owner = resource.metadata?.deployifyProjectId;
-    if (owner) {
-        // Provably someone else's - hide it.
-        return owner === sanitizeLabel(project.id);
-    }
+    if (ownsResource(project, resource.type, resource.id) || owner) return true;
 
     // Unlabelled: either a legacy resource predating ownership labels, or a genuine orphan.
     // Orphan purge is the reason this endpoint exists, so keep these visible. They are still
