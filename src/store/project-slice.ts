@@ -16,6 +16,7 @@ export interface ProjectSlice {
     selectedLogsId: string | null;
     rollbackDeployment: Deployment | null;
     analyticsData: AnalyticsStats | null;
+    analyticsProjectId: string | null;
     userRole: TeamRole | null;
 
     // Settings Form State
@@ -126,6 +127,7 @@ export const createProjectSlice: StateCreator<ProjectSlice> = (set, get) => ({
     selectedLogsId: null,
     rollbackDeployment: null,
     analyticsData: null,
+    analyticsProjectId: null,
 
     // Settings Form State Initial
     buildCommand: '',
@@ -1260,17 +1262,17 @@ export const createProjectSlice: StateCreator<ProjectSlice> = (set, get) => ({
     },
 
     fetchProjectAnalytics: async (projectId, period = '30d') => {
-        set({ isLoadingAnalytics: true });
+        // Never leave another project's figures on screen while this one loads.
+        set(get().analyticsProjectId === projectId
+            ? { isLoadingAnalytics: true }
+            : { isLoadingAnalytics: true, analyticsData: null, analyticsProjectId: projectId });
         try {
-            // First we need to fetch the project to get the siteId/slug if not already loaded
-            // But we'll assume the API handles projectId directly
             const response = await fetch(`/api/projects/${projectId}/analytics/stats?period=${period}`);
-            if (response.ok) {
-                const data = await response.json();
-                set({ analyticsData: data.stats });
-            }
+            const data = response.ok ? await response.json() : null;
+            if (get().analyticsProjectId === projectId) set({ analyticsData: data?.stats ?? null });
         } catch (error) {
             console.error('Failed to fetch project analytics:', error);
+            if (get().analyticsProjectId === projectId) set({ analyticsData: null });
         } finally {
             set({ isLoadingAnalytics: false });
         }

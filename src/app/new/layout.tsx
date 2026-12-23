@@ -1,13 +1,7 @@
-import { PageTransition } from '@/components/PageTransition';
+import { AppShell } from '@/components/AppShell';
 
-export default function NewProjectLayout({
-    children,
-}: {
-    children: React.ReactNode;
-}) {
-    return (
-        <PageTransition>
-            {children}
-        </PageTransition>
-    );
+export const dynamic = 'force-dynamic';
+
+export default function NewProjectLayout({ children }: { children: React.ReactNode }) {
+    return <AppShell>{children}</AppShell>;
 }
