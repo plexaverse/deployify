@@ -1,15 +1,29 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { Rocket, Github } from 'lucide-react';
+import { Database, GitBranch, GitPullRequest, Github, Globe, KeyRound, Rocket, type LucideIcon } from 'lucide-react';
+import { Brand, Chip, Panel } from '@/components/kit';
+import { buttonVariants } from '@/components/ui/button';
 import { getSession } from '@/lib/auth';
-import { Spotlight } from '@/components/ui/spotlight';
-import { BackgroundBeams } from '@/components/ui/background-beams';
-import { Card } from '@/components/ui/card';
-import { Button as MovingBorderButton } from '@/components/ui/moving-border';
+import { cn } from '@/lib/utils';
+
+export const metadata: Metadata = { title: 'Sign in to Deployify' };
 
 interface LoginPageProps {
     searchParams: Promise<{ error?: string | string[] }>;
 }
+
+const ORBIT: { icon: LucideIcon; className: string }[] = [
+    { icon: Github, className: 'left-[10%] top-[4%] text-white' },
+    { icon: GitPullRequest, className: 'right-[1%] top-[22%] text-[#b8b0ff]' },
+    { icon: Globe, className: 'left-[2%] bottom-[13%] text-[#00dc82]' },
+    { icon: Database, className: 'right-[13%] bottom-[7%] text-[#4fc3ff]' },
+];
+
+const ASKS: { icon: LucideIcon; title: string; text: string }[] = [
+    { icon: GitBranch, title: 'Your repositories', text: 'To build your code and start a deploy when you push' },
+    { icon: KeyRound, title: 'Your name and email', text: 'To create your account' },
+];
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
     // Redirect if already logged in
@@ -26,58 +40,53 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             : 'Sign in did not work. Please try again.';
 
     return (
-        <div className="min-h-screen bg-[var(--background)] antialiased relative overflow-hidden flex items-center justify-center p-4">
-            <Spotlight className="-top-40 left-0 md:left-60 md:-top-20" fill="var(--foreground)" />
-            <main id="main-content" className="w-full max-w-md relative z-10 flex flex-col items-center">
-                <Card className="w-full overflow-hidden p-0 backdrop-blur-xl bg-[var(--card)]/80 border-[var(--border)] shadow-2xl rounded-[2.5rem]">
-                <div className="p-8 flex flex-col items-center text-center">
-                        <div className="w-16 h-16 rounded-2xl bg-[var(--primary)]/10 flex items-center justify-center shrink-0 mb-6">
-                            <Rocket className="w-8 h-8 text-[var(--primary)]" />
-                        </div>
+        <div className="on-dark relative grid min-h-screen grid-rows-[auto_1fr] overflow-hidden bg-black text-[var(--foreground)]">
+            <div className="aurora" aria-hidden="true" />
+            <div className="relative px-6 pt-8 sm:px-14 sm:pt-11"><Link href="/" aria-label="Deployify home"><Brand /></Link></div>
 
-                        <div className="space-y-1 mb-8">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Authentication</span>
-                            <h1 className="text-[22px] font-bold tracking-tight">Welcome back</h1>
-                        </div>
+            <div className="relative grid items-center gap-x-16 gap-y-12 px-4 py-10 sm:px-14 lg:grid-cols-2">
+                <div className="hidden h-full flex-col justify-between gap-10 lg:flex">
+                    <div aria-hidden="true" className="relative mx-auto aspect-square w-full max-w-[400px]">
+                        <div className="absolute inset-0 rounded-full border border-white/10" />
+                        <div className="absolute inset-[16%] rounded-full border border-white/10" />
+                        <div className="panel-night absolute inset-[27%] grid place-items-center rounded-full"><Rocket className="h-20 w-20" strokeWidth={1.3} /></div>
+                        {ORBIT.map(({ icon: Icon, className }) => (
+                            <span key={className} className={cn('absolute grid h-[60px] w-[60px] place-items-center rounded-[20px] border border-white/10 bg-[#0d0d12]', className)}><Icon className="h-6 w-6" strokeWidth={1.8} /></span>
+                        ))}
+                    </div>
+                    <div className="grid justify-items-start gap-5">
+                        <Chip tone="live">Runs on Google Cloud</Chip>
+                        <p className="font-display text-5xl font-extrabold leading-[1.05] tracking-[-0.045em] xl:text-6xl">Push to GitHub.<br />Your app is live.</p>
+                        <p className="max-w-lg text-lg leading-relaxed text-[var(--muted-foreground)]">Every commit is built, every pull request gets its own link, and the last good version is one click away.</p>
+                    </div>
+                </div>
 
-                        <p className="text-[var(--muted-foreground)] text-[13px] font-bold mb-10">Sign in to manage your deployments</p>
+                <main id="main-content" className="mx-auto w-full max-w-[460px]">
+                    <Panel tone="night" as="div" className="!px-6 !pb-32 !pt-9 sm:!px-9">
+                        <h1 className="text-[2.5rem] font-extrabold leading-tight tracking-[-0.04em]">Sign in</h1>
+                        <p className="mt-1 text-[var(--muted-foreground)]">Pick up where you left off</p>
 
-                        {problem && (
-                            <p role="alert" className="w-full mb-6 px-4 py-3 rounded-xl border border-[var(--error)]/30 text-[13px] font-medium text-[var(--error)]">
-                                {problem}
-                            </p>
-                        )}
+                        {problem && <p role="alert" className="mt-6 rounded-2xl border border-[var(--error)]/40 px-4 py-3 text-[var(--error)]">{problem}</p>}
 
-                        <Link href="/api/auth/github" prefetch={false} className="w-full">
-                            <MovingBorderButton
-                                as="div"
-                                containerClassName="w-full h-14"
-                                className="bg-[var(--foreground)] text-[var(--background)] text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-2"
-                            >
-                                <Github className="w-5 h-5" />
-                                Continue with GitHub
-                            </MovingBorderButton>
+                        {/* No prefetch: opening this address starts a new sign in and replaces the one under way. */}
+                        <Link href="/api/auth/github" prefetch={false} className={cn(buttonVariants({ size: 'lg' }), 'mt-7 w-full gap-3')}>
+                            <Github className="h-5 w-5" aria-hidden="true" />
+                            Continue with GitHub
                         </Link>
 
-                        <div className="relative w-full my-8">
-                            <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-[var(--border)]"></div></div>
-                            <div className="relative flex justify-center">
-                                <span className="px-4 bg-[var(--card)] text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Secure OAuth 2.0</span>
-                            </div>
-                        </div>
-
-                        <p className="text-[13px] font-medium text-[var(--muted-foreground)] leading-relaxed">
-                            By signing in, you agree to our{' '}
-                            <Link href="/terms" className="text-[var(--primary)] hover:underline">Terms</Link> and{' '}
-                            <Link href="/privacy" className="text-[var(--primary)] hover:underline">Privacy</Link>
-                        </p>
-                    </div>
-                </Card>
-                <p className="text-center mt-8">
-                    <Link href="/" className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors">← Back to home</Link>
-                </p>
-            </main>
-            <BackgroundBeams />
+                        <h2 className="mt-9 font-mono text-sm text-[var(--muted-foreground)]">What Deployify asks for</h2>
+                        <ul className="mt-4 grid gap-4">
+                            {ASKS.map(({ icon: Icon, title, text }) => (
+                                <li key={title} className="flex gap-3.5">
+                                    <Icon className="mt-0.5 h-5 w-5 shrink-0 text-[#b8b0ff]" aria-hidden="true" />
+                                    <span><span className="block font-bold">{title}</span><span className="text-[0.9375rem] text-[var(--foreground)]/85">{text}</span></span>
+                                </li>
+                            ))}
+                        </ul>
+                    </Panel>
+                    <p className="mt-8 text-center text-[var(--muted-foreground)]">New here? The same button creates your account.</p>
+                </main>
+            </div>
         </div>
     );
 }

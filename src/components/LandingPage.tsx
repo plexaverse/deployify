@@ -1,671 +1,322 @@
-'use client';
-
 import Link from 'next/link';
-import { useState, useEffect, useRef } from 'react';
-import { motion, useScroll, useSpring, AnimatePresence, useMotionValueEvent } from 'framer-motion';
-import { Rocket, Github, Zap, Shield, Globe, ArrowRight, Search, X, Cpu, Copy, Check, Play, ChevronUp } from 'lucide-react';
-import { toast } from 'sonner';
+import {
+    Activity, Check, Clock, Database, GitBranch, GitPullRequest, Globe, KeyRound, Rocket, RotateCcw, Shield, Terminal, type LucideIcon,
+} from 'lucide-react';
+import { Brand, Chip, Dot, Eyebrow, IconTile, KeyRow, Panel, Status } from '@/components/kit';
+import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { Spotlight } from '@/components/ui/spotlight';
-import { BentoGrid, BentoGridItem } from '@/components/ui/bento-grid';
-import { BackgroundBeams } from '@/components/ui/background-beams';
-import { Button as MovingBorderButton } from '@/components/ui/moving-border';
-import { TracingBeam } from '@/components/ui/tracing-beam';
-import { Button, buttonVariants } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
+
+const SALES_EMAIL = process.env.NEXT_PUBLIC_SALES_EMAIL || 'sales@deployify.io';
+const WRAP = 'mx-auto w-full max-w-[1240px] px-4 sm:px-8';
+const H2 = 'text-balance text-[2.25rem] font-extrabold leading-[1.05] tracking-[-0.045em] sm:text-5xl lg:text-[3.5rem]';
+
+const LINKS = [
+    ['#how', 'How it works'],
+    ['#databases', 'Databases'],
+    ['#operate', 'After the deploy'],
+    ['#pricing', 'Pricing'],
+];
+
+const FACTS = [
+    ['1 push', 'is the whole deploy step'],
+    ['8 stacks', 'read from your repo: Next.js, Vite, Astro, Remix, Nuxt, SvelteKit, Bun or a Dockerfile'],
+    ['0 idle', 'Cloud Run drops to zero instances when nobody is visiting'],
+    ['₹0', 'a month for your first 3 projects'],
+];
+
+const FEATURES: { icon: LucideIcon; title: string; text: string }[] = [
+    { icon: Terminal, title: 'Logs', text: 'Build logs while it builds, runtime logs once it is live.' },
+    { icon: Activity, title: 'Web vitals', text: 'LCP, CLS and page views from the people using your site.' },
+    { icon: Shield, title: 'Firewall', text: 'Cloud Armor in front of your app, switched on in settings.' },
+    { icon: Clock, title: 'Cron jobs', text: 'Give a path and a schedule. Cloud Scheduler calls it.' },
+    { icon: KeyRound, title: 'Environment variables', text: 'One value for production, another for previews.' },
+    { icon: Globe, title: 'Custom domains', text: 'Point your domain here and Google issues the certificate.' },
+];
+
+const PLANS = [
+    { name: 'Free', price: '₹0', rows: ['3', '20', '100', '5 GB'], button: 'Start free' },
+    { name: 'Pro', price: '₹1,500', rows: ['10', '1,000', '1,000', '100 GB'], button: 'Choose Pro' },
+    { name: 'Team', price: '₹5,000', rows: ['50', '5,000', '5,000', '500 GB'], button: 'Choose Team' },
+    { name: 'Enterprise', price: '₹15,000', rows: ['No limit', 'No limit', 'No limit', 'No limit'], button: 'Write to us' },
+];
+const PLAN_ROWS = ['Projects', 'Deploys', 'Build minutes', 'Bandwidth'];
+
+function SectionHead({ label, children }: { label: string; children: React.ReactNode }) {
+    return (
+        <div className="grid gap-x-10 gap-y-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,3.4fr)]">
+            <Eyebrow className="lg:pt-5">{label}</Eyebrow>
+            <h2 className={H2}>{children}</h2>
+        </div>
+    );
+}
+
+function MiniRow({ children, className }: { children: React.ReactNode; className?: string }) {
+    return <div className={cn('flex min-h-12 items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-black/55 px-4 py-2 text-[0.9375rem]', className)}>{children}</div>;
+}
 
 export default function LandingPage() {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedIndex, setSelectedIndex] = useState(-1);
-  const [os, setOs] = useState<'mac' | 'other' | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [showBackToTop, setShowBackToTop] = useState(false);
-  const [showScrollHint, setShowScrollHint] = useState(true);
-  const searchInputRef = useRef<HTMLInputElement>(null);
+    return (
+        <div className="on-dark relative min-h-screen overflow-x-clip bg-black text-[var(--foreground)]">
+            <header className="sticky top-0 z-40 border-b border-transparent bg-black/70 backdrop-blur-xl">
+                <div className={cn(WRAP, 'flex h-20 items-center justify-between gap-4')}>
+                    <Link href="/" aria-label="Deployify home"><Brand /></Link>
+                    <nav aria-label="Page" className="hidden rounded-full border border-[var(--border)] bg-[var(--glass-bg)] px-2 py-1 md:flex">
+                        {LINKS.map(([href, name]) => (
+                            <a key={href} href={href} className="flex min-h-10 items-center rounded-full px-3.5 text-[0.9375rem] font-semibold text-[var(--foreground)]/85 hover:text-[var(--foreground)]">{name}</a>
+                        ))}
+                    </nav>
+                    <Link href="/login" className={buttonVariants({ variant: 'secondary' })}>Log in</Link>
+                </div>
+            </header>
 
-  const { scrollYProgress } = useScroll();
+            <main id="main-content">
+                <section className="relative -mt-20 overflow-hidden pt-20">
+                    <div className="aurora" aria-hidden="true" />
+                    <div className={cn(WRAP, 'relative grid items-center gap-x-16 gap-y-10 py-10 sm:py-16 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]')}>
+                        <div className="grid justify-items-start gap-6">
+                            <Chip tone="live">Runs on Google Cloud</Chip>
+                            <h1 className="text-[2.625rem] font-extrabold leading-[1.02] tracking-[-0.045em] sm:text-6xl xl:text-[4.125rem]">
+                                Push to GitHub.<br /><span className="text-white/60">Your app is live.</span>
+                            </h1>
+                            <p className="max-w-[52ch] text-lg leading-relaxed text-[var(--muted-foreground)]">
+                                Deployify builds every commit, gives every pull request its own link, and runs your app on Cloud Run. There is no deploy script to write.
+                            </p>
+                            <div className="flex flex-wrap gap-3">
+                                <Link href="/login" className={buttonVariants({ size: 'lg' })}>Start free</Link>
+                                <a href="#how" className={buttonVariants({ variant: 'secondary', size: 'lg' })}>See how it works</a>
+                            </div>
+                            <p className="text-sm text-[var(--muted-foreground)]">Sign in with GitHub · Free plan: 3 projects and 20 deploys a month</p>
+                        </div>
 
-  useMotionValueEvent(scrollYProgress, "change", (latest) => {
-    setShowBackToTop(latest > 0.05);
-    if (latest > 0.01 && showScrollHint) {
-      setShowScrollHint(false);
-    }
-  });
+                        <div className="relative w-full max-w-[520px] justify-self-center pb-11 pt-[92px] sm:pt-16 lg:justify-self-end">
+                            <Panel tone="night" as="div" className="grid gap-4 !pb-14 sm:mr-7">
+                                <div>
+                                    <p className="font-mono text-[1.375rem] font-semibold tracking-tight">storefront</p>
+                                    <p className="text-[0.9375rem] text-[var(--muted-foreground)]">main branch</p>
+                                </div>
+                                <div>
+                                    <p className="text-lg font-bold">Fix rounding in the cart total</p>
+                                    <p className="font-mono text-sm text-[var(--muted-foreground)]">3f9a2c1 · pushed by Meera</p>
+                                </div>
+                                <ol className="grid gap-1" aria-label="Steps of this deploy">
+                                    {[['Queued', '3s'], ['Building', '1m 12s'], ['Deploying', '21s'], ['Ready', 'Live']].map(([name, time]) => (
+                                        <li key={name} className="flex min-h-10 items-center gap-3">
+                                            <span className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-full bg-[#00dc82] text-black"><Check className="h-4 w-4" strokeWidth={2.8} aria-hidden="true" /></span>
+                                            <span className="flex-1 font-semibold">{name}</span>
+                                            <span className="font-mono text-sm text-[var(--muted-foreground)]">{time}</span>
+                                        </li>
+                                    ))}
+                                </ol>
+                                <p className="flex items-baseline gap-2.5 pt-1">
+                                    <span className="font-display text-[2.5rem] font-extrabold leading-tight tracking-[-0.03em]">1m 36s</span>
+                                    <span className="text-[0.9375rem]">from push to live</span>
+                                </p>
+                                <div aria-hidden="true" className="flex gap-1">
+                                    <span className="h-3 min-w-2 flex-[3] rounded-full bg-[#4fc3ff]" />
+                                    <span className="h-3 min-w-2 flex-[72] rounded-full bg-[#b8b0ff]" />
+                                    <span className="h-3 min-w-2 flex-[21] rounded-full bg-[#00dc82]" />
+                                </div>
+                            </Panel>
+                            <Panel tone="lavender" as="div" className="!absolute right-0 top-0 w-[min(260px,72%)] !rounded-[28px] !px-5 !py-4">
+                                <p className="font-mono text-sm">Pull request 42</p>
+                                <p className="font-display text-[1.375rem] font-extrabold tracking-[-0.03em]">Preview is ready</p>
+                                <p className="break-words text-sm font-semibold">pr-42.storefront.example.com</p>
+                            </Panel>
+                            <div className="absolute -left-1 bottom-0 flex items-center gap-3 rounded-3xl border border-[var(--border)] bg-[var(--card)] py-3.5 pl-3.5 pr-5 sm:-left-3.5">
+                                <IconTile><RotateCcw aria-hidden="true" /></IconTile>
+                                <span><span className="block font-bold">Roll back</span><span className="block text-sm text-[var(--muted-foreground)]">No rebuild needed</span></span>
+                            </div>
+                        </div>
+                    </div>
 
-  const scrollToTop = () => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-  const scaleX = useSpring(scrollYProgress, {
-    stiffness: 100,
-    damping: 30,
-    restDelta: 0.001
-  });
+                    <div className={cn(WRAP, 'relative pb-12 sm:pb-16')}>
+                        <Panel as="div" className="grid !p-0 sm:grid-cols-2 lg:grid-cols-4">
+                            {FACTS.map(([value, text], i) => (
+                                <div key={value} className={cn('grid content-start gap-1.5 border-[var(--border)] px-6 py-6', i > 0 && 'max-sm:border-t', i % 2 === 1 && 'sm:border-l', i > 1 && 'sm:max-lg:border-t', i > 0 && 'lg:border-l')}>
+                                    <p className="font-display text-[2.125rem] font-extrabold leading-tight tracking-[-0.03em]">{value}</p>
+                                    <p className="text-[0.9375rem] leading-relaxed text-[var(--muted-foreground)]">{text}</p>
+                                </div>
+                            ))}
+                        </Panel>
+                    </div>
+                </section>
 
-  const MOCK_REPOS = ['nextjs-dashboard', 'deployify-cli', 'awesome-gcp-templates', 'react-portfolio'];
-  const filteredRepos = searchQuery.trim() ? MOCK_REPOS.filter(r => r.toLowerCase().includes(searchQuery.toLowerCase())) : [];
+                <section className="relative overflow-hidden py-20 sm:py-28">
+                    <div className="aurora opacity-60" aria-hidden="true" />
+                    <div className={cn(WRAP, 'relative grid items-center gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]')}>
+                        <div className="grid gap-6">
+                            <Eyebrow>Why releases go wrong</Eyebrow>
+                            <h2 className="text-[2rem] font-extrabold leading-[1.12] tracking-[-0.04em] sm:text-[2.75rem] lg:text-[3.25rem]">
+                                Releases break in the part nobody owns: the build script, the server login, the setting someone changed by hand. Deployify replaces it with{' '}
+                                <span className="text-[#b8b0ff]">one git push</span>, <span className="text-[#b8b0ff]">a link for every pull request</span> and <span className="text-[#b8b0ff]">a way back</span>.
+                            </h2>
+                        </div>
+                        <Panel as="div">
+                            <h3 className="font-mono text-[1.375rem] font-semibold leading-snug tracking-tight">What you stop writing</h3>
+                            <ul className="mt-4 divide-y divide-[var(--border)]">
+                                {['The Dockerfile', 'The CI workflow', 'The gcloud deploy command', 'The preview environment', 'The traffic switch'].map((item) => (
+                                    <li key={item} className="flex min-h-[52px] items-center justify-between gap-3">
+                                        <s className="decoration-[var(--muted-foreground)]">{item}</s>
+                                        <Dot tone="live" />
+                                    </li>
+                                ))}
+                            </ul>
+                            <p className="mt-4 text-[var(--muted-foreground)]">Deployify does these for you.</p>
+                        </Panel>
+                    </div>
+                </section>
 
-  const handleCopy = (text: string, id: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    toast.success('Copied to clipboard');
-    setTimeout(() => setCopiedId(null), 2000);
-  };
+                <section id="how" className="scroll-mt-20 py-20 sm:py-28">
+                    <div className={cn(WRAP, 'grid gap-12')}>
+                        <SectionHead label="How it works">Four steps. You do the first two.</SectionHead>
+                        <ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                            <Step title="Connect" text="Sign in with GitHub and pick a repository. Deployify reads the framework from your code.">
+                                {[['storefront', 'Next.js'], ['docs', 'Astro'], ['search-api', 'Dockerfile']].map(([name, stack]) => (
+                                    <MiniRow key={name}><span className="font-semibold">{name}</span><span className="text-sm">{stack}</span></MiniRow>
+                                ))}
+                            </Step>
+                            <Step title="Push" text="Commit the way you already do. Every push to your main branch becomes a release.">
+                                <MiniRow className="font-mono text-sm">$ git push origin main</MiniRow>
+                                <MiniRow><Status tone="warn">Building</Status><span className="font-mono text-sm">3f9a2c1</span></MiniRow>
+                            </Step>
+                            <Step title="Preview" text="Every pull request gets its own link, so a review is a click and not a checkout.">
+                                <MiniRow className="!justify-start"><GitPullRequest className="h-5 w-5 shrink-0 text-[#b8b0ff]" aria-hidden="true" /><span className="min-w-0"><span className="block font-semibold">Faster product images</span><span className="block text-sm">Pull request 42</span></span></MiniRow>
+                                <MiniRow className="break-all text-sm font-semibold">pr-42.storefront.example.com</MiniRow>
+                            </Step>
+                            <Step title="Scale" text="Cloud Run adds instances when traffic arrives and removes them when it leaves.">
+                                <div aria-hidden="true" className="flex h-24 items-end gap-1.5">
+                                    {[4, 4, 20, 36, 60, 86, 100, 84, 58, 34, 16, 4].map((height, i) => <span key={i} className="flex-1 rounded-[5px] bg-[#b8b0ff]" style={{ height: `${height}%`, opacity: height > 4 ? 1 : 0.45 }} />)}
+                                </div>
+                                <p className="text-[0.9375rem] font-semibold">0 to 8 instances, then back to 0</p>
+                            </Step>
+                        </ol>
+                    </div>
+                </section>
 
-  useEffect(() => {
-    // Detect OS and defer state update to avoid lint error
-    if (typeof navigator !== 'undefined') {
-      const isMac = navigator.userAgent.indexOf('Mac') !== -1;
-      const timeoutId = setTimeout(() => {
-        setOs(isMac ? 'mac' : 'other');
-      }, 0);
+                <section id="databases" className="scroll-mt-20 py-16 sm:py-24">
+                    <div className={WRAP}>
+                        <Panel tone="blue" as="div" className="grid items-center gap-x-14 gap-y-10 !p-6 sm:!p-14 lg:grid-cols-2">
+                            <div className="grid justify-items-start gap-5">
+                                <Eyebrow>Databases</Eyebrow>
+                                <h2 className={H2}>Your database branches with your code.</h2>
+                                <p className="text-lg leading-relaxed text-[var(--muted-foreground)]">Open a pull request and it gets a database of its own. Close it and that database is removed. So nobody has to test on production.</p>
+                                <div className="flex flex-wrap gap-2">
+                                    {['Cloud SQL', 'AlloyDB', 'Firestore', 'MongoDB', 'Redis', 'Neon', 'Supabase'].map((name) => <Chip key={name}>{name}</Chip>)}
+                                </div>
+                            </div>
+                            <ul className="grid gap-2.5">
+                                {([
+                                    ['shop', 'Production · main branch', 'live', 'Live'],
+                                    ['shop_pr42', 'Faster product images', 'info', 'Open'],
+                                    ['shop_pr43', 'Save the cart for later', 'info', 'Open'],
+                                    ['shop_pr41', 'Pull request closed', 'error', 'Removed'],
+                                ] as const).map(([name, note, tone, state], i) => (
+                                    <li key={name} className={cn('flex items-center gap-4 rounded-3xl border border-white/10 bg-white/[0.07] px-5 py-3.5', i > 0 && 'ml-6 sm:ml-8')}>
+                                        {i === 0 ? <Database className="h-5 w-5 shrink-0 text-[#4fc3ff]" aria-hidden="true" /> : <GitBranch className="h-5 w-5 shrink-0 text-[#4fc3ff]" aria-hidden="true" />}
+                                        <span className="min-w-0 flex-1"><span className="block truncate font-mono font-semibold">{name}</span><span className="block truncate text-sm text-[var(--muted-foreground)]">{note}</span></span>
+                                        <Status tone={tone}>{state}</Status>
+                                    </li>
+                                ))}
+                            </ul>
+                        </Panel>
+                    </div>
+                </section>
 
-      const handleKeyDown = (e: KeyboardEvent) => {
-        if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-          e.preventDefault();
-          searchInputRef.current?.focus();
-        }
-      };
+                <section id="operate" className="scroll-mt-20 py-20 sm:py-28">
+                    <div className={cn(WRAP, 'grid gap-12')}>
+                        <SectionHead label="After the deploy">Ready for a bad day.</SectionHead>
+                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                            <Panel tone="corner" as="div" className="grid items-center gap-x-14 gap-y-8 sm:col-span-2 sm:!p-12 lg:col-span-3 lg:grid-cols-2">
+                                <div>
+                                    <h3 className="font-display text-[1.875rem] font-extrabold leading-[1.1] tracking-[-0.035em] sm:text-4xl">Roll back without a rebuild.</h3>
+                                    <p className="mt-4 text-lg leading-relaxed text-[var(--foreground)]/80">The last good version is still there. Deployify points your visitors back at it, so there is nothing to build and nothing to wait for.</p>
+                                </div>
+                                <div className="grid gap-3">
+                                    {([['Add gift cards at checkout', 'Latest release, rolled back', 0], ['Fix rounding in the cart total', 'Previous release, now serving visitors', 100]] as const).map(([title, note, percent]) => (
+                                        <div key={title} className="grid gap-3 rounded-3xl border border-[var(--border)] bg-black/60 px-5 py-4">
+                                            <div className="flex items-center justify-between gap-4">
+                                                <span className="min-w-0"><span className="block font-semibold">{title}</span><span className="block text-sm text-[var(--muted-foreground)]">{note}</span></span>
+                                                <span className="font-display text-2xl font-extrabold tracking-[-0.03em]">{percent}%</span>
+                                            </div>
+                                            <div aria-hidden="true" className="h-1.5 rounded-full bg-white/15"><div className="h-1.5 rounded-full bg-[#00dc82]" style={{ width: `${percent}%` }} /></div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </Panel>
+                            {FEATURES.map(({ icon: Icon, title, text }) => (
+                                <Panel key={title} as="div">
+                                    <IconTile><Icon aria-hidden="true" /></IconTile>
+                                    <h3 className="mt-5 text-xl font-bold">{title}</h3>
+                                    <p className="mt-1.5 leading-relaxed text-[var(--muted-foreground)]">{text}</p>
+                                </Panel>
+                            ))}
+                        </div>
+                    </div>
+                </section>
 
-      window.addEventListener('keydown', handleKeyDown);
-      return () => {
-        window.removeEventListener('keydown', handleKeyDown);
-        clearTimeout(timeoutId);
-      };
-    }
-  }, []);
+                <section id="pricing" className="scroll-mt-20 py-20 sm:py-28">
+                    <div className={cn(WRAP, 'grid gap-12')}>
+                        <SectionHead label="Pricing">Start at ₹0. Move up when you outgrow it.</SectionHead>
+                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                            {PLANS.map((plan) => {
+                                const main = plan.name === 'Pro';
+                                const style = cn(buttonVariants({ variant: main ? 'primary' : 'secondary' }), 'w-full', main && '!bg-[#0b0830] !text-white');
+                                return (
+                                    <Panel key={plan.name} as="div" tone={main ? 'lavender' : 'ink'} className="flex flex-col">
+                                        <h3 className="font-mono text-xl font-semibold">{plan.name}</h3>
+                                        <p className="mt-2 flex flex-wrap items-baseline gap-x-2"><span className="font-display text-[2.5rem] font-extrabold leading-tight tracking-[-0.04em]">{plan.price}</span><span className="text-[0.9375rem] text-[var(--muted-foreground)]">a month</span></p>
+                                        <div className="mb-7 mt-3 divide-y divide-[var(--border)]">
+                                            {plan.rows.map((value, i) => <KeyRow key={PLAN_ROWS[i]} name={PLAN_ROWS[i]} className="py-3">{value}</KeyRow>)}
+                                        </div>
+                                        <div className="mt-auto">
+                                            {plan.name === 'Enterprise'
+                                                ? <a href={`mailto:${SALES_EMAIL}?subject=${encodeURIComponent('Enterprise plan enquiry')}`} className={style}>{plan.button}</a>
+                                                : <Link href="/login" className={style}>{plan.button}</Link>}
+                                        </div>
+                                    </Panel>
+                                );
+                            })}
+                        </div>
+                    </div>
+                </section>
 
-  return (
-    <div className="min-h-screen bg-[var(--background)] antialiased relative overflow-hidden text-[var(--foreground)]">
-      <motion.div
-        className="fixed top-0 left-0 right-0 h-1 bg-gradient-to-r from-[var(--muted)] via-[var(--foreground)] to-[var(--muted)] origin-left z-[100]"
-        style={{ scaleX }}
-      />
-      <Spotlight className="-top-40 left-0 md:left-60 md:-top-20" fill="var(--foreground)" />
+                <section className="relative overflow-hidden py-28 sm:py-40">
+                    <div className="aurora" aria-hidden="true" />
+                    <div className={cn(WRAP, 'relative grid justify-items-center gap-7 text-center')}>
+                        <Rocket className="h-12 w-12 text-[#b8b0ff]" strokeWidth={1.6} aria-hidden="true" />
+                        <h2 className="text-[2.75rem] font-extrabold leading-[1.02] tracking-[-0.045em] sm:text-7xl">Your next push<br />could go live.</h2>
+                        <div className="flex flex-wrap justify-center gap-3">
+                            <Link href="/login" className={buttonVariants({ size: 'lg' })}>Start free</Link>
+                            <a href="#pricing" className={buttonVariants({ variant: 'secondary', size: 'lg' })}>See the plans</a>
+                        </div>
+                        <p className="text-sm text-[var(--muted-foreground)]">The storefront project, its commits and its figures are sample content.</p>
+                    </div>
+                </section>
+            </main>
 
-      {/* Navigation */}
-      <nav className="fixed top-0 left-0 right-0 z-50 border-b border-[var(--border)] bg-[var(--background)]/50 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
-            <motion.div whileTap={{ scale: 0.95 }}>
-              <Link href="/" className="flex items-center gap-2 group" aria-label="Deployify Home">
-                <Rocket className="w-6 h-6 text-[var(--foreground)] group-hover:rotate-12 transition-transform" />
-                <span className="text-[10px] font-bold bg-clip-text text-transparent bg-gradient-to-b from-[var(--foreground)] to-[var(--muted-foreground)] bg-opacity-50">Deployify</span>
-              </Link>
-            </motion.div>
-            <div className="flex items-center gap-4">
-              <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
-                <Link href="/login" className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors">
-                  Sign In
-                </Link>
-              </motion.div>
-              <motion.div whileTap={{ scale: 0.95 }}>
-                <Link
-                  href="/api/auth/github"
-                  prefetch={false}
-                  className={cn(
-                    buttonVariants({ variant: 'primary', size: 'sm' }),
-                    "flex items-center gap-2"
-                  )}
-                  aria-label="Sign in with GitHub"
-                >
-                  <Github className="w-4 h-4" />
-                  Get Started
-                </Link>
-              </motion.div>
-            </div>
-          </div>
+            <footer className="border-t border-[var(--border)] py-14">
+                <div className={cn(WRAP, 'flex flex-wrap items-start justify-between gap-x-16 gap-y-10')}>
+                    <div className="max-w-xs">
+                        <Brand />
+                        <p className="mt-4 leading-relaxed text-[var(--muted-foreground)]">Git push deploys for your team, on Google Cloud.</p>
+                    </div>
+                    <nav aria-label="Footer" className="flex flex-wrap gap-x-7 gap-y-3 text-[0.9375rem]">
+                        {LINKS.map(([href, name]) => <a key={href} href={href} className="text-[var(--muted-foreground)] hover:text-[var(--foreground)]">{name}</a>)}
+                        <Link href="/login" className="text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Log in</Link>
+                    </nav>
+                </div>
+                <p className={cn(WRAP, 'mt-12 text-sm text-[var(--muted-foreground)]')}>© {new Date().getFullYear()} Deployify</p>
+            </footer>
         </div>
-      </nav>
+    );
+}
 
-      {/* Hero Section */}
-      <main id="main-content" className="relative z-10 pt-24 pb-16 px-4">
-        <div className="max-w-7xl mx-auto">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-            className="text-center"
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ delay: 0.2 }}
-              className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--card)] border border-[var(--border)] mb-6"
-            >
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--success)] opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--success)]"></span>
-              </span>
-              <span className="text-[10px] font-bold text-[var(--muted-foreground)] uppercase tracking-wider">
-                Deployify 1.0 is here
-              </span>
-            </motion.div>
-
-            <motion.h1
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.3 }}
-              className="text-[10px] font-bold text-center bg-clip-text text-transparent bg-gradient-to-b from-[var(--foreground)] to-[var(--muted-foreground)] leading-[1.1] tracking-tight mb-6"
-            >
-              Deploy like Vercel, <br /> Pay like raw GCP.
-            </motion.h1>
-
-            <motion.p
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.4 }}
-              className="text-[var(--muted-foreground)] text-[10px] font-bold max-w-2xl mx-auto mb-10"
-            >
-              The self-hosted deployment platform that brings Vercel&apos;s developer experience
-              to your own Google Cloud infrastructure.
-            </motion.p>
-
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.5 }}
-              className="flex flex-col sm:flex-row items-center justify-center gap-4"
-            >
-              <motion.div whileTap={{ scale: 0.98 }} className="w-full sm:w-auto">
-                <Link href="/api/auth/github">
-                  <MovingBorderButton
-                    as="div"
-                    containerClassName="w-full h-auto group"
-                    className="bg-[var(--foreground)] text-[var(--background)] px-8 py-4 text-[10px] font-bold flex items-center justify-center gap-2 rounded-3xl"
-                  >
-                    <Github className="w-5 h-5" />
-                    Connect GitHub
-                    <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
-                  </MovingBorderButton>
-                </Link>
-              </motion.div>
-              <motion.div whileTap={{ scale: 0.95 }} className="w-full sm:w-auto">
-                <Button
-                  variant="outline"
-                  size="lg"
-                  onClick={() => toast.info('Demo video coming soon!', { description: 'We are currently polishing our walkthrough.' })}
-                  className="w-full text-[10px] font-bold h-auto py-4 rounded-xl flex items-center justify-center gap-2 group"
-                  aria-label="Watch 2-minute demo video"
-                >
-                  <div className="relative">
-                    <div className="absolute inset-0 bg-[var(--foreground)] blur-sm rounded-full opacity-0 group-hover:opacity-50 group-hover:animate-pulse transition-opacity" aria-hidden="true" />
-                    <Play className="w-5 h-5 text-[var(--foreground)] fill-[var(--foreground)] relative z-10" aria-hidden="true" />
-                  </div>
-                  Watch Demo
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] ml-1">2 min</span>
-                </Button>
-              </motion.div>
-            </motion.div>
-
-            <AnimatePresence>
-              {showScrollHint && (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0, y: 10 }}
-                  transition={{ duration: 0.5 }}
-                  className="mt-16 flex flex-col items-center gap-2"
-                  aria-hidden="true"
-                >
-                  <span className="text-[10px] uppercase tracking-wider text-[var(--muted-foreground)] font-bold">Scroll to explore</span>
-                  <div className="w-5 h-8 border-2 border-[var(--border)] rounded-full flex justify-center p-1.5">
-                    <motion.div
-                      animate={{ y: [0, 8, 0] }}
-                      transition={{ repeat: Infinity, duration: 2, ease: "easeInOut" }}
-                      className="w-1 h-1 bg-[var(--muted-foreground)] rounded-full"
-                    />
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {/* Micro-UX: Quick Copy Command */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.6 }}
-              className="mt-12 max-w-md mx-auto p-1 rounded-2xl bg-[var(--card)] border border-[var(--border)] backdrop-blur-sm flex items-center gap-3 pr-4 group"
-            >
-              <div className="bg-[var(--muted)]/20 px-3 py-2 rounded-xl text-[10px] font-bold uppercase tracking-wider font-mono text-[var(--foreground)]">
-                $
-              </div>
-              <code className="text-[12px] font-mono text-[var(--muted-foreground)] flex-1 text-left">
-                pnpm dlx deployify login
-              </code>
-              <motion.button
-                whileTap={{ scale: 0.95 }}
-                onClick={() => handleCopy('pnpm dlx deployify login', 'login-cmd')}
-                className={cn(
-                  buttonVariants({ variant: 'ghost', size: 'icon' }),
-                  "rounded-xl text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                )}
-                aria-label={copiedId === 'login-cmd' ? "Login command copied" : "Copy login command"}
-              >
-                {copiedId === 'login-cmd' ? (
-                  <Check className="w-4 h-4 text-[var(--success)]" />
-                ) : (
-                  <Copy className="w-4 h-4 group-hover:scale-110 transition-transform" />
-                )}
-              </motion.button>
-            </motion.div>
-          </motion.div>
-
-          {/* Social Proof */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            whileInView={{ opacity: 1 }}
-            transition={{ delay: 0.6, duration: 0.8 }}
-            viewport={{ once: true }}
-            className="mt-32 text-center"
-          >
-            <p className="text-[13px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] mb-16">
-              Trusted by innovative teams
-            </p>
-            <div
-              className="relative overflow-hidden w-full py-8 group"
-              style={{ maskImage: 'linear-gradient(to right, transparent, white 15%, white 85%, transparent)', WebkitMaskImage: 'linear-gradient(to right, transparent, white 15%, white 85%, transparent)' }}
-            >
-              <motion.div
-                animate={{ x: ["0%", "-50%"] }}
-                transition={{ duration: 40, repeat: Infinity, ease: "linear" }}
-                className="flex w-fit gap-24 items-center whitespace-nowrap px-12"
-                role="list"
-                aria-label="Trusted companies"
-              >
-                {[...['ACME', 'GLOBEX', 'SOYLENT', 'INITECH', 'UMBRELLA', 'CYBERDYNE', 'STARK', 'WAYNE'], ...['ACME', 'GLOBEX', 'SOYLENT', 'INITECH', 'UMBRELLA', 'CYBERDYNE', 'STARK', 'WAYNE']].map((logo, idx) => (
-                  <motion.span
-                    key={`${logo}-${idx}`}
-                    role="listitem"
-                    aria-label={`${logo} logo`}
-                    whileHover={{ scale: 1.05, opacity: 1, filter: 'grayscale(0%) drop-shadow(0 0 8px rgba(255,255,255,0.1))' }}
-                    className="text-[10px] font-bold uppercase tracking-wider tracking-wider text-[var(--foreground)] opacity-30 grayscale cursor-default transition-all duration-500"
-                  >
-                    {logo}
-                  </motion.span>
-                ))}
-              </motion.div>
-            </div>
-          </motion.div>
-
-          {/* The Method Section */}
-          <div className="mt-40">
-            <h2 className="text-[17px] font-bold text-center mb-24 bg-clip-text text-transparent bg-gradient-to-b from-[var(--foreground)] to-[var(--muted-foreground)]">
-              The Deployify Method
-            </h2>
-            <TracingBeam className="px-6">
-              <div className="max-w-2xl mx-auto antialiased pt-4 relative">
-                {[
-                  {
-                    title: "Connect",
-                    desc: "Sync your GitHub repository in one click. We'll automatically detect your framework and configuration.",
-                    icon: <Github className="w-6 h-6 text-[var(--foreground)]" />,
-                    badge: "Instant Integration"
-                  },
-                  {
-                    title: "Push",
-                    desc: "Every git push triggers a lightning-fast build on Google Cloud Build. No more manual deployment scripts.",
-                    icon: <Rocket className="w-6 h-6 text-[var(--foreground)]" />,
-                    badge: "Automated CI/CD"
-                  },
-                  {
-                    title: "Preview",
-                    desc: "Get a unique URL for every pull request. Share with your team for feedback before merging to production.",
-                    icon: <Globe className="w-6 h-6 text-[var(--foreground)]" />,
-                    badge: "Collaborate Faster"
-                  },
-                  {
-                    title: "Scale",
-                    desc: "Your app is deployed to Cloud Run, automatically scaling from zero to millions of requests with ease.",
-                    icon: <Shield className="w-6 h-6 text-[var(--foreground)]" />,
-                    badge: "Production Ready"
-                  }
-                ].map((step, i) => (
-                  <motion.div
-                    key={i}
-                    initial={{ opacity: 0, y: 20 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true, margin: "-50px" }}
-                    transition={{ duration: 0.5, delay: i * 0.1 }}
-                    className="mb-24 relative group"
-                  >
-                    <motion.div
-                      initial={{ opacity: 0.1, x: -20 }}
-                      whileInView={{ opacity: 0.3, scale: 1.2, x: 0 }}
-                      viewport={{ margin: "-100px" }}
-                      transition={{ duration: 1 }}
-                      className="absolute -left-12 md:-left-16 -top-2 text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]/20 tabular-nums transition-all group-hover:text-[var(--primary)] group-hover:opacity-100"
-                      aria-hidden="true"
-                    >
-                      0{i + 1}
-                    </motion.div>
-                    <div className="flex items-center gap-4 mb-6">
-                       <motion.div
-                         whileHover={{ scale: 1.1, rotate: 5 }}
-                         className="p-4 rounded-2xl bg-[var(--card)] border border-[var(--border)] group-hover:border-[var(--primary)]/50 transition-all duration-300 shadow-sm group-hover:shadow-lg group-hover:shadow-[var(--primary)]/10"
-                       >
-                         {step.icon}
-                       </motion.div>
-                       <h3 className="text-[14px] font-bold group-hover:text-[var(--primary)] transition-colors">{step.title}</h3>
-                    </div>
-                    <div className="text-[10px] font-bold text-[var(--muted-foreground)] leading-relaxed mb-6 pl-1">
-                      {step.desc}
-                    </div>
-                    <div className="p-1 rounded-full bg-[var(--primary)]/5 w-fit px-5 py-1.5 text-[10px] font-bold text-[var(--primary)] uppercase tracking-wider border border-[var(--primary)]/10">
-                      {step.badge}
-                    </div>
-                  </motion.div>
-                ))}
-              </div>
-            </TracingBeam>
-          </div>
-
-          {/* Price Efficiency Section */}
-          <div className="mt-40">
-            <h2 className="text-[17px] font-bold text-center mb-16 bg-clip-text text-transparent bg-gradient-to-b from-[var(--foreground)] to-[var(--muted-foreground)]">
-              Pay for what you use
-            </h2>
-            <div className="grid md:grid-cols-2 gap-8 max-w-5xl mx-auto">
-              <motion.div
-                whileHover={{ scale: 1.02, translateY: -4 }}
-                className="p-8 rounded-[2.5rem] bg-[var(--card)] border border-[var(--border)] backdrop-blur-sm transition-all duration-300 shadow-[var(--shadow-lg)] hover:shadow-2xl hover:shadow-black/5 dark:hover:shadow-white/5"
-              >
-                <div className="flex justify-between items-start mb-8">
-                  <div>
-                    <h3 className="text-[14px] font-bold mb-1 text-[var(--muted-foreground)]">Vercel / Netlify</h3>
-                    <p className="text-[13px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]/70">Enterprise DX at a Premium</p>
-                  </div>
-                  <X className="w-5 h-5 text-[var(--error)]" />
-                </div>
-                <div className="space-y-4">
-                  {[
-                    { label: "Base Price", value: "$20/mo per user" },
-                    { label: "Bandwidth", value: "$0.15 / GB" },
-                    { label: "Serverless", value: "$0.60 / 1M GB-s" },
-                    { label: "WAF", value: "Enterprise Only ($$$)" }
-                  ].map((item, i) => (
-                    <div key={i} className="flex justify-between border-b border-[var(--border)] pb-2">
-                      <span className="text-[var(--muted-foreground)]">{item.label}</span>
-                      <span className="font-mono text-[var(--foreground)]">{item.value}</span>
-                    </div>
-                  ))}
-                </div>
-              </motion.div>
-              <motion.div
-                whileHover={{ scale: 1.02, translateY: -4 }}
-                className="p-8 rounded-[2.5rem] bg-gradient-to-br from-[var(--card)] to-[var(--muted)]/5 border border-[var(--primary)]/20 backdrop-blur-sm relative overflow-hidden group transition-all duration-300 shadow-[var(--shadow-lg)] hover:shadow-[var(--primary-glow)]"
-              >
-                <div className="absolute top-0 right-0 p-4">
-                   <Badge className="animate-pulse uppercase">Save 80%</Badge>
-                </div>
-                <div className="flex justify-between items-start mb-8">
-                  <div>
-                    <h3 className="text-[14px] font-bold mb-1 text-[var(--foreground)]">Deployify + GCP</h3>
-                    <p className="text-[13px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Enterprise DX at Raw Cost</p>
-                  </div>
-                  <Check className="w-5 h-5 text-[var(--foreground)]" />
-                </div>
-                <div className="space-y-4">
-                  {[
-                    { label: "Base Price", value: "$0 / mo" },
-                    { label: "Bandwidth", value: "$0.08 / GB (GCP Raw)" },
-                    { label: "Serverless", value: "$0.01 / 1M reqs" },
-                    { label: "WAF", value: "Included (Cloud Armor)" }
-                  ].map((item, i) => (
-                    <div key={i} className="flex justify-between border-b border-[var(--border)] pb-2">
-                      <span className="text-[var(--muted-foreground)]">{item.label}</span>
-                      <span className="font-mono text-[var(--foreground)] font-bold">{item.value}</span>
-                    </div>
-                  ))}
-                </div>
-              </motion.div>
-            </div>
-          </div>
-
-          {/* Feature Bento Grid */}
-          <div id="features" className="mt-40">
-            <h2 className="text-[17px] font-bold text-center mb-16 bg-clip-text text-transparent bg-gradient-to-b from-[var(--foreground)] to-[var(--muted-foreground)]">
-              Everything you need to scale
-            </h2>
-            <BentoGrid>
-              <BentoGridItem
-                title="Git-Push Deploys"
-                description="Push to GitHub and your app is live. Automatic deployments on every commit."
-                header={<div className="flex flex-1 w-full h-full min-h-[6rem] rounded-3xl bg-gradient-to-br from-[var(--card-hover)] to-[var(--card)] border border-[var(--border)] items-center justify-center shadow-sm group-hover/bento:shadow-md transition-all duration-300"><Zap className="w-12 h-12 text-[var(--foreground)]" /></div>}
-                icon={<Rocket className="h-4 w-4 text-[var(--muted-foreground)]" />}
-                className="md:col-span-2"
-              />
-              <BentoGridItem
-                title="Preview Deployments"
-                description={
-                  <div className="flex items-center justify-between gap-2">
-                    <span>Unique URL for every PR.</span>
-                    <motion.button
-                      whileTap={{ scale: 0.95 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleCopy('https://my-app-pr-123.deployify.run', 'preview-url');
-                      }}
-                      className={cn(
-                        buttonVariants({ variant: 'ghost', size: 'icon' }),
-                        "h-8 w-8 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                      )}
-                      aria-label={copiedId === 'preview-url' ? "Sample preview URL copied" : "Copy sample preview URL"}
-                    >
-                      {copiedId === 'preview-url' ? (
-                        <Check className="w-3 h-3 text-[var(--foreground)]" />
-                      ) : (
-                        <Copy className="w-3 h-3" />
-                      )}
-                    </motion.button>
-                  </div>
-                }
-                header={<div className="flex flex-1 w-full h-full min-h-[6rem] rounded-3xl bg-gradient-to-br from-[var(--card-hover)] to-[var(--card)] border border-[var(--border)] items-center justify-center shadow-sm group-hover/bento:shadow-md transition-all duration-300"><Globe className="w-12 h-12 text-[var(--foreground)]" /></div>}
-                icon={<Search className="h-4 w-4 text-[var(--muted-foreground)]" />}
-              />
-              <BentoGridItem
-                title="Cloud Armor WAF"
-                description="DDoS protection & security."
-                header={<div className="flex flex-1 w-full h-full min-h-[6rem] rounded-3xl bg-gradient-to-br from-[var(--card-hover)] to-[var(--card)] border border-[var(--border)] items-center justify-center shadow-sm group-hover/bento:shadow-md transition-all duration-300"><Shield className="w-12 h-12 text-[var(--foreground)]" /></div>}
-                icon={<Shield className="h-4 w-4 text-[var(--muted-foreground)]" />}
-              />
-              <BentoGridItem
-                title="Full Resource Control"
-                description="Choose CPU, Memory and Auto-scaling limits."
-                header={<div className="flex flex-1 w-full h-full min-h-[6rem] rounded-3xl bg-gradient-to-br from-[var(--card-hover)] to-[var(--card)] border border-[var(--border)] items-center justify-center shadow-sm group-hover/bento:shadow-md transition-all duration-300"><Cpu className="w-12 h-12 text-[var(--foreground)]" /></div>}
-                icon={<Cpu className="h-4 w-4 text-[var(--muted-foreground)]" />}
-                className="md:col-span-2"
-              />
-            </BentoGrid>
-          </div>
-
-          {/* Repo Search Preview */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            className="mt-40 max-w-2xl mx-auto"
-          >
-            <div className="p-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] backdrop-blur-sm relative group" role="search">
-              <h3 className="text-[14px] font-bold mb-6 text-center text-[var(--foreground)]">Ready to deploy?</h3>
-              <div className="relative">
-                <label htmlFor="repo-search" className="sr-only">Search your GitHub repositories</label>
-                <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--muted-foreground)] group-focus-within:text-[var(--foreground)] transition-colors z-10" />
-                <Input
-                  id="repo-search"
-                  role="combobox"
-                  ref={searchInputRef}
-                  type="text"
-                  placeholder="SEARCH REPOSITORIES..."
-                  className="w-full h-auto bg-[var(--background)]/40 border border-[var(--border)] rounded-2xl py-4 pl-12 pr-12 text-[var(--foreground)] shadow-sm focus:shadow-[var(--primary-glow)] focus:ring-2 focus:ring-[var(--foreground)]/20 transition-all"
-                  value={searchQuery}
-                  onChange={(e) => { setSearchQuery(e.target.value); setSelectedIndex(-1); }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'ArrowDown') {
-                      e.preventDefault();
-                      setSelectedIndex(prev => (prev < filteredRepos.length - 1 ? prev + 1 : prev));
-                    } else if (e.key === 'ArrowUp') {
-                      e.preventDefault();
-                      setSelectedIndex(prev => (prev > -1 ? prev - 1 : -1));
-                    } else if (e.key === 'Enter' && selectedIndex >= 0) {
-                      setSearchQuery(filteredRepos[selectedIndex]);
-                      setSelectedIndex(-1);
-                    } else if (e.key === 'Escape') {
-                      setSearchQuery('');
-                      setSelectedIndex(-1);
-                    }
-                  }}
-                  aria-expanded={searchQuery.trim().length > 0}
-                  aria-haspopup="listbox"
-                  aria-controls="repo-results"
-                  aria-autocomplete="list"
-                  aria-activedescendant={selectedIndex >= 0 ? `repo-option-${selectedIndex}` : undefined}
-                />
-                <div className="absolute right-4 top-1/2 -translate-y-1/2 flex items-center gap-1 z-10">
-                  <AnimatePresence mode="wait">
-                    {searchQuery ? (
-                      <motion.div
-                        key="clear-button"
-                        initial={{ opacity: 0, scale: 0.8 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.8 }}
-                        transition={{ duration: 0.15 }}
-                          whileTap={{ scale: 0.95 }}
-                      >
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => { setSearchQuery(''); setSelectedIndex(-1); }}
-                          className="h-8 w-8 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                          aria-label="Clear search"
-                        >
-                          <X className="w-4 h-4" />
-                        </Button>
-                      </motion.div>
-                    ) : (
-                      os && (
-                        <motion.div
-                          key="kbd-hints"
-                          initial={{ opacity: 0, x: 5 }}
-                          animate={{ opacity: 1, x: 0 }}
-                          exit={{ opacity: 0, x: 5 }}
-                          className="hidden sm:flex items-center gap-1 opacity-50 group-focus-within:opacity-100 transition-opacity"
-                        >
-                          <kbd className="h-5 select-none items-center gap-1 rounded border border-[var(--border)] bg-[var(--muted)]/20 px-1.5 font-mono text-[12px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">
-                            {os === 'mac' ? '⌘' : 'Ctrl'}
-                          </kbd>
-                          <kbd className="h-5 select-none items-center gap-1 rounded border border-[var(--border)] bg-[var(--muted)]/20 px-1.5 font-mono text-[12px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">
-                            K
-                          </kbd>
-                        </motion.div>
-                      )
-                    )}
-                  </AnimatePresence>
-                </div>
-                {searchQuery.trim() && (
-                  <motion.div id="repo-results" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} role="listbox" className="absolute top-full left-0 right-0 mt-2 bg-[var(--card)] border border-[var(--border)] rounded-2xl overflow-hidden z-20 shadow-2xl p-2">
-                    {filteredRepos.length > 0 ? filteredRepos.map((repo, i) => (
-                      <div
-                        key={repo}
-                        id={`repo-option-${i}`}
-                        role="option"
-                        aria-selected={selectedIndex === i}
-                        onMouseEnter={() => setSelectedIndex(i)}
-                        onClick={() => { setSearchQuery(repo); setSelectedIndex(-1); }}
-                        className={cn("px-4 py-2 rounded-xl cursor-pointer flex items-center gap-3 text-[10px] font-bold uppercase tracking-wider transition-colors", selectedIndex === i ? "bg-[var(--muted)]/20 text-[var(--foreground)]" : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/10 hover:text-[var(--foreground)]")}
-                      >
-                        <Github className="w-4 h-4" /> {repo}
-                      </div>
-                    )) : <div className="px-4 py-4 text-center text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">No results for &quot;{searchQuery}&quot;</div>}
-                  </motion.div>
-                )}
-              </div>
-            </div>
-          </motion.div>
-
-          {/* Edge Network Section */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            className="mt-40 text-center px-4"
-          >
-            <h2 className="text-[17px] font-bold mb-8 bg-clip-text text-transparent bg-gradient-to-b from-[var(--foreground)] to-[var(--muted-foreground)]">
-              Global Edge Network
-            </h2>
-            <p className="text-[var(--muted-foreground)] max-w-2xl mx-auto mb-12">
-              Deploy your applications to over 100+ locations worldwide with automatic global load balancing and DDoS protection.
-            </p>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 max-w-4xl mx-auto">
-              {[
-                { name: 'Ultra-low Latency', icon: Zap },
-                { name: 'Auto-scaling', icon: Rocket },
-                { name: 'Anycast IP', icon: Globe },
-                { name: 'Cloud Armor', icon: Shield },
-              ].map((feat, i) => (
-                <div key={feat.name} className="group relative p-8 rounded-[2rem] border border-[var(--border)] bg-[var(--card)] backdrop-blur-sm hover:border-[var(--muted)] transition-all duration-500 text-center overflow-hidden">
-                  <div className="absolute top-4 right-6 text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]/30 group-hover:text-[var(--foreground)]/30 tabular-nums transition-colors" aria-hidden="true">0{i + 1}</div>
-                  <feat.icon className="w-8 h-8 text-[var(--foreground)] mx-auto mb-4 group-hover:scale-110 transition-transform duration-500" aria-hidden="true" />
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] block">{feat.name}</span>
-                </div>
-              ))}
-            </div>
-          </motion.div>
-        </div>
-      </main>
-
-      <BackgroundBeams />
-
-      {/* Footer */}
-      <footer className="relative z-10 border-t border-[var(--border)] py-12 mt-40">
-        <div className="max-w-7xl mx-auto px-4 text-center">
-          <Link href="/" className="flex items-center justify-center gap-2 mb-4 group w-fit mx-auto" aria-label="Deployify Home">
-            <Rocket className="w-6 h-6 text-[var(--foreground)] group-hover:rotate-12 transition-transform" />
-            <span className="text-[10px] font-bold">Deployify</span>
-          </Link>
-          <p className="text-[var(--muted-foreground)] text-[13px] font-bold">
-            © 2026 Deployify. Built for the modern developer.
-          </p>
-        </div>
-      </footer>
-
-      <AnimatePresence>
-        {showBackToTop && (
-          <motion.button
-            initial={{ opacity: 0, scale: 0.8, y: 20 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.8, y: 20 }}
-            whileHover={{ y: -4, backgroundColor: 'var(--card-hover)' }}
-            whileTap={{ scale: 0.9 }}
-            onClick={scrollToTop}
-            className="fixed bottom-8 right-8 z-[100] p-4 rounded-full bg-[var(--card)] border border-[var(--border)] backdrop-blur-xl text-[var(--foreground)] shadow-lg transition-colors group"
-            aria-label="Back to top"
-          >
-            <svg className="absolute inset-0 w-full h-full -rotate-90" aria-hidden="true">
-              <circle
-                cx="50%"
-                cy="50%"
-                r="48%"
-                stroke="currentColor"
-                strokeWidth="2"
-                fill="none"
-                className="opacity-20"
-              />
-              <motion.circle
-                cx="50%"
-                cy="50%"
-                r="48%"
-                stroke="currentColor"
-                strokeWidth="2"
-                fill="none"
-                style={{ pathLength: scrollYProgress }}
-                className="opacity-100"
-              />
-            </svg>
-            <ChevronUp className="w-6 h-6 relative z-10 group-hover:-translate-y-1 transition-transform" />
-          </motion.button>
-        )}
-      </AnimatePresence>
-    </div>
-  );
+function Step({ title, text, children }: { title: string; text: string; children: React.ReactNode }) {
+    return (
+        <Panel tone="night" as="li" className="flex min-h-[360px] flex-col !pb-10">
+            <h3 className="font-mono text-[1.375rem] font-semibold tracking-tight">{title}</h3>
+            <p className="mb-8 mt-2.5 leading-relaxed text-[var(--foreground)]/80">{text}</p>
+            <div className="mt-auto grid gap-2.5">{children}</div>
+        </Panel>
+    );
 }
