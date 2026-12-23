@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import { Database, Play, Terminal, AlertCircle, Loader2, CheckCircle2, Table, Info, Search, Download, BarChart2, TrendingUp, History, Save, Trash2, Clock, RefreshCw, ChevronRight, X, AlertTriangle, FileCode, ChevronLeft, Copy, AlignLeft, PieChart as PieChartIcon, LayoutTemplate, Network, Link as LinkIcon, MessageSquare, Send, ShieldAlert, Eye, Activity, FileSpreadsheet, Zap } from 'lucide-react';
+import { storageTypeName } from '@/lib/storage-types';
 import { cn } from '@/lib/utils';
 import { useStore } from '@/store';
 import { SchemaMap } from '@/components/SchemaMap';
@@ -31,6 +32,8 @@ import { Button as MovingBorderButton } from '@/components/ui/moving-border';
 import { Separator } from '@/components/ui/separator';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
+import { Modal } from '@/components/ui/modal';
+import { NativeSelect } from '@/components/ui/native-select';
 import { QueryEditor } from '@/components/ui/query-editor';
 import type { StorageConfig } from '@/types';
 
@@ -211,7 +214,7 @@ export function DataLab({ projectId, connectors }: DataLabProps) {
         try {
             const response = await fetch(`/api/projects/${projectId}/storage/${selectedId}/query-insights`);
             const data = await response.json();
-            if (data.success && data.insights.length > 0) {
+            if (data.success && data.insights?.length > 0) {
                 setPerformanceData(prev => prev ? {
                     ...prev,
                     hotspots: data.insights
@@ -873,7 +876,7 @@ runQuery();`;
 
     const cloneQuery = (q: typeof savedQueries[0]) => {
         setQuery(q.query);
-        setNewQueryName(`COPY OF ${q.name.toUpperCase()}`);
+        setNewQueryName(`Copy of ${q.name}`);
         setIsQueryPublic(!!q.isPublic);
         setIsCloning(true);
         setShowSaveModal(true);
@@ -1056,33 +1059,33 @@ runQuery();`;
         const type = selectedConnector?.type || 'generic';
         if (type.includes('sql') || ['planetscale', 'alloydb', 'neon', 'cloud-spanner', 'bigquery'].includes(type)) {
             return [
-                { name: 'SELECT ALL', query: 'SELECT * FROM table_name LIMIT 10' },
-                { name: 'WHERE FILTER', query: 'SELECT * FROM table_name WHERE column = :value' },
+                { name: 'Select all', query: 'SELECT * FROM table_name LIMIT 10' },
+                { name: 'Where filter', query: 'SELECT * FROM table_name WHERE column = :value' },
                 { name: 'ORDER BY', query: 'SELECT * FROM table_name ORDER BY created_at DESC LIMIT 10' },
                 { name: 'GROUP BY', query: 'SELECT column, COUNT(*) FROM table_name GROUP BY column' },
-                { name: 'JOIN TABLES', query: 'SELECT t1.*, t2.* FROM table1 t1 JOIN table2 t2 ON t1.id = t2.t1_id LIMIT 10' },
+                { name: 'Join tables', query: 'SELECT t1.*, t2.* FROM table1 t1 JOIN table2 t2 ON t1.id = t2.t1_id LIMIT 10' },
                 { name: 'EXPLAIN ANALYZE', query: 'EXPLAIN ANALYZE SELECT * FROM table_name' }
             ];
         }
         if (type === 'mongodb-atlas') {
             return [
-                { name: 'FIND ALL', query: '{ "collection": "users", "limit": 10 }' },
-                { name: 'FILTER BY FIELD', query: '{ "collection": "users", "filter": { "email": ":email" } }' },
-                { name: 'SORT RESULTS', query: '{ "collection": "users", "sort": { "createdAt": -1 }, "limit": 10 }' },
-                { name: 'AGGREGATE', query: '{ "collection": "users", "aggregate": [{ "$group": { "_id": "$status", "count": { "$sum": 1 } } }] }' }
+                { name: 'Find all', query: '{ "collection": "users", "limit": 10 }' },
+                { name: 'Filter by field', query: '{ "collection": "users", "filter": { "email": ":email" } }' },
+                { name: 'Sort results', query: '{ "collection": "users", "sort": { "createdAt": -1 }, "limit": 10 }' },
+                { name: 'Aggregate', query: '{ "collection": "users", "aggregate": [{ "$group": { "_id": "$status", "count": { "$sum": 1 } } }] }' }
             ];
         }
         if (type === 'firestore') {
             return [
-                { name: 'COLLECTION GET', query: '{ "collection": "users", "limit": 10 }' },
-                { name: 'WHERE CLAUSE', query: '{ "collection": "users", "where": [["status", "==", "active"]] }' }
+                { name: 'Collection get', query: '{ "collection": "users", "limit": 10 }' },
+                { name: 'Where clause', query: '{ "collection": "users", "where": [["status", "==", "active"]] }' }
             ];
         }
         if (type === 'memorystore-redis') {
             return [
-                { name: 'GET KEY', query: 'GET :key' },
+                { name: 'Get key', query: 'GET :key' },
                 { name: 'HGETALL', query: '{ "command": "hgetall", "args": [":key"] }' },
-                { name: 'SCAN KEYS', query: 'SCAN 0 COUNT 20' },
+                { name: 'Scan keys', query: 'SCAN 0 COUNT 20' },
                 { name: 'EXPIRE', query: 'EXPIRE :key 3600' }
             ];
         }
@@ -1157,7 +1160,7 @@ runQuery();`;
         });
 
         return (
-            <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--background)]">
+            <div className="overflow-x-auto rounded-[20px] border border-[var(--border)] bg-[var(--background)]">
                 <table className="w-full text-left border-collapse">
                     <thead>
                         <tr className="bg-[var(--muted)]/20 border-b border-[var(--border)]">
@@ -1165,7 +1168,7 @@ runQuery();`;
                                 <th
                                     key={col}
                                     onClick={() => toggleSort(col)}
-                                    className="p-3 text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] whitespace-nowrap cursor-pointer hover:text-[var(--primary)] transition-colors group"
+                                    className="p-3 text-sm text-[var(--muted-foreground)] whitespace-nowrap cursor-pointer hover:text-[var(--primary)] transition-colors group"
                                 >
                                     <div className="flex items-center gap-1.5">
                                         {col}
@@ -1193,22 +1196,22 @@ runQuery();`;
                                     const fkInfo = schema?.columns ? Object.values(schema.columns).flat().find(c => c.name === col && c.isForeign && c.referencesTable) : null;
 
                                     return (
-                                        <td key={col} className="p-3 text-[13px] font-mono whitespace-nowrap max-w-[200px] truncate group/cell relative">
+                                        <td key={col} className="p-3 text-sm font-mono whitespace-nowrap max-w-[200px] truncate group/cell relative">
                                             <div className="flex items-center gap-1.5">
                                                 {isExplainResults && col === 'QUERY PLAN' ? (
                                                     <div className="flex flex-col gap-1">
                                                         <div className="flex items-center gap-2">
-                                                            {value.includes('Seq Scan') && <span className="text-[10px] px-1 rounded bg-[var(--error)]/20 text-[var(--error)] font-bold">FULL SCAN</span>}
-                                                            {value.includes('Index Scan') && <span className="text-[10px] px-1 rounded bg-[var(--success)]/20 text-[var(--success)] font-bold">INDEX</span>}
-                                                            {value.includes('Bitmap Index Scan') && <span className="text-[10px] px-1 rounded bg-[var(--success)]/10 text-[var(--success)] font-bold">BITMAP</span>}
-                                                            {value.includes('Hash Join') && <span className="text-[10px] px-1 rounded bg-[var(--primary)]/10 text-[var(--primary)] font-bold">HASH JOIN</span>}
-                                                            {value.includes('Nested Loop') && <span className="text-[10px] px-1 rounded bg-[var(--warning)]/10 text-[var(--warning)] font-bold">LOOP</span>}
+                                                            {value.includes('Seq Scan') && <span className="text-xs px-1 rounded bg-[var(--error)]/20 text-[var(--error)] font-semibold">Full scan</span>}
+                                                            {value.includes('Index Scan') && <span className="text-xs px-1 rounded bg-[var(--success)]/20 text-[var(--success)] font-semibold">Index</span>}
+                                                            {value.includes('Bitmap Index Scan') && <span className="text-xs px-1 rounded bg-[var(--success)]/10 text-[var(--success)] font-semibold">Bitmap</span>}
+                                                            {value.includes('Hash Join') && <span className="text-xs px-1 rounded bg-[var(--primary)]/10 text-[var(--primary)] font-semibold">Hash join</span>}
+                                                            {value.includes('Nested Loop') && <span className="text-xs px-1 rounded bg-[var(--warning)]/10 text-[var(--warning)] font-semibold">Loop</span>}
                                                             <span>{value}</span>
                                                         </div>
                                                     </div>
                                                 ) : isExplainResults && col === 'type' && value === 'ALL' ? (
                                                     <div className="flex items-center gap-1.5">
-                                                        <span className="text-[10px] px-1 rounded bg-[var(--error)]/20 text-[var(--error)] font-bold uppercase">Critical</span>
+                                                        <span className="text-xs px-1 rounded bg-[var(--error)]/20 text-[var(--error)] font-semibold">Critical</span>
                                                         {value}
                                                     </div>
                                                 ) : (
@@ -1268,16 +1271,16 @@ runQuery();`;
                                         {aggregations[col] ? (
                                             <div className="space-y-1">
                                                 <div className="flex items-center justify-between gap-4">
-                                                    <span className="text-[10px] font-bold text-[var(--muted-foreground)] uppercase">SUM</span>
-                                                    <span className="text-[12px] font-mono font-bold text-[var(--primary)]">{aggregations[col].sum.toLocaleString()}</span>
+                                                    <span className="text-sm text-[var(--muted-foreground)]">Sum</span>
+                                                    <span className="text-sm font-mono font-semibold text-[var(--primary)]">{aggregations[col].sum.toLocaleString()}</span>
                                                 </div>
                                                 <div className="flex items-center justify-between gap-4">
-                                                    <span className="text-[10px] font-bold text-[var(--muted-foreground)] uppercase">AVG</span>
-                                                    <span className="text-[12px] font-mono font-bold text-[var(--primary)]">{aggregations[col].avg.toFixed(2)}</span>
+                                                    <span className="text-sm text-[var(--muted-foreground)]">Avg</span>
+                                                    <span className="text-sm font-mono font-semibold text-[var(--primary)]">{aggregations[col].avg.toFixed(2)}</span>
                                                 </div>
                                                 <div className="flex items-center justify-between gap-4">
-                                                    <span className="text-[10px] font-bold text-[var(--muted-foreground)] uppercase">MIN/MAX</span>
-                                                    <span className="text-[12px] font-mono font-bold text-[var(--primary)]">{aggregations[col].min} / {aggregations[col].max}</span>
+                                                    <span className="text-sm text-[var(--muted-foreground)]">Min/max</span>
+                                                    <span className="text-sm font-mono font-semibold text-[var(--primary)]">{aggregations[col].min} / {aggregations[col].max}</span>
                                                 </div>
                                             </div>
                                         ) : (
@@ -1308,37 +1311,37 @@ runQuery();`;
             <div className="space-y-6">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div className="space-y-1.5">
-                        <Label className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">X-Axis (Labels)</Label>
+                        <Label className="text-sm text-[var(--muted-foreground)]">X-Axis (Labels)</Label>
                         <select
                             value={chartConfig.xAxis}
                             onChange={(e) => setChartConfig(prev => ({ ...prev, xAxis: e.target.value }))}
-                            className="w-full h-8 px-2 rounded bg-[var(--muted)]/20 border border-[var(--border)] text-[10px] font-bold uppercase"
+                            className="w-full h-8 px-2 rounded bg-[var(--muted)]/20 border border-[var(--border)] text-sm font-semibold"
                         >
-                            <option value="">SELECT X-AXIS</option>
-                            {columns.map(col => <option key={col} value={col}>{col.toUpperCase()}</option>)}
+                            <option value="">Select x-axis</option>
+                            {columns.map(col => <option key={col} value={col}>{col}</option>)}
                         </select>
                     </div>
                     <div className="space-y-1.5">
-                        <Label className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Y-Axis (Numeric)</Label>
+                        <Label className="text-sm text-[var(--muted-foreground)]">Y-Axis (Numeric)</Label>
                         <select
                             value={chartConfig.yAxis}
                             onChange={(e) => setChartConfig(prev => ({ ...prev, yAxis: e.target.value }))}
-                            className="w-full h-8 px-2 rounded bg-[var(--muted)]/20 border border-[var(--border)] text-[10px] font-bold uppercase"
+                            className="w-full h-8 px-2 rounded bg-[var(--muted)]/20 border border-[var(--border)] text-sm font-semibold"
                         >
-                            <option value="">SELECT Y-AXIS</option>
-                            {numericColumns.map(col => <option key={col} value={col}>{col.toUpperCase()}</option>)}
+                            <option value="">Select y-axis</option>
+                            {numericColumns.map(col => <option key={col} value={col}>{col}</option>)}
                         </select>
                     </div>
                     <div className="space-y-1.5">
-                        <Label className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Chart Type</Label>
-                        <div className="flex gap-1 bg-[var(--muted)]/20 p-1 rounded-xl border border-[var(--border)] h-8">
+                        <Label className="text-sm text-[var(--muted-foreground)]">Chart Type</Label>
+                        <div className="flex gap-1 bg-[var(--muted)]/20 p-1 rounded-[20px] border border-[var(--border)] h-8">
                             {(['bar', 'line', 'area', 'pie'] as const).map(t => (
                                 <Button
                                     key={t}
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => setChartConfig(prev => ({ ...prev, type: t }))}
-                                        className={`flex-1 h-full text-[10px] font-bold uppercase tracking-wider px-1 ${chartConfig.type === t ? 'bg-[var(--background)] shadow-sm text-[var(--primary)]' : 'text-[var(--muted-foreground)]'}`}
+                                        className={`flex-1 h-full text-sm font-semibold px-1 ${chartConfig.type === t ? 'bg-[var(--background)] text-[var(--primary)]': 'text-[var(--muted-foreground)]'}`}
                                 >
                                     {t}
                                 </Button>
@@ -1351,12 +1354,12 @@ runQuery();`;
                     <div className="flex flex-col items-center justify-center py-8 space-y-4 border border-dashed border-[var(--border)] rounded-2xl bg-[var(--muted)]/5">
                         <PieChartIcon className="w-8 h-8 text-[var(--muted-foreground)]/30" />
                         <div className="text-center space-y-1">
-                            <p className="text-[13px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Configure axes to visualize data</p>
-                            <p className="text-[13px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]/50">Select X and Y axes from the results</p>
+                            <p className="text-sm text-[var(--muted-foreground)]">Configure axes to visualize data</p>
+                            <p className="text-sm text-[var(--muted-foreground)]/50">Select X and Y axes from the results</p>
                         </div>
                     </div>
                 ) : (
-                <div className="h-[400px] w-full bg-[var(--background)] rounded-xl border border-[var(--border)] p-6">
+                <div className="h-[400px] w-full bg-[var(--background)] rounded-[20px] border border-[var(--border)] p-6">
                     <ResponsiveContainer width="100%" height="100%">
                         {chartConfig.type === 'pie' ? (
                             <PieChart>
@@ -1369,7 +1372,7 @@ runQuery();`;
                                     fill="var(--primary)"
                                     dataKey={chartConfig.yAxis}
                                     nameKey={chartConfig.xAxis}
-                                    label={({ name, percent }) => `${String(name).toUpperCase()} ${((percent || 0) * 100).toFixed(0)}%`}
+                                    label={({ name, percent }) => `${String(name)} ${((percent || 0) * 100).toFixed(0)}%`}
                                 >
                                     {processedResults.map((_, index) => (
                                         <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
@@ -1380,12 +1383,11 @@ runQuery();`;
                                         backgroundColor: 'var(--popover)',
                                         borderColor: 'var(--border)',
                                         borderRadius: '8px',
-                                        fontSize: '10px',
-                                        fontWeight: 'bold',
-                                        textTransform: 'uppercase'
+                                        fontSize: '13px',
+                                    fontWeight: 500
                                     }}
                                 />
-                                <Legend wrapperStyle={{ fontSize: '10px', fontWeight: 'bold', textTransform: 'uppercase', paddingTop: '20px' }} />
+                                <Legend wrapperStyle={{ fontSize: '13px', fontWeight: 500, paddingTop: '20px' }} />
                             </PieChart>
                         ) : (
                         <ChartComponent data={processedResults}>
@@ -1396,7 +1398,7 @@ runQuery();`;
                                 fontSize={10}
                                 tickLine={false}
                                 axisLine={false}
-                                tickFormatter={(val) => String(val).toUpperCase()}
+                                tickFormatter={(val) => String(val)}
                             />
                             <YAxis
                                 stroke="var(--muted-foreground)"
@@ -1409,12 +1411,11 @@ runQuery();`;
                                     backgroundColor: 'var(--popover)',
                                     borderColor: 'var(--border)',
                                     borderRadius: '8px',
-                                    fontSize: '10px',
-                                    fontWeight: 'bold',
-                                    textTransform: 'uppercase'
+                                    fontSize: '13px',
+                                    fontWeight: 500
                                 }}
                             />
-                            <Legend wrapperStyle={{ fontSize: '10px', fontWeight: 'bold', textTransform: 'uppercase', paddingTop: '20px' }} />
+                            <Legend wrapperStyle={{ fontSize: '13px', fontWeight: 500, paddingTop: '20px' }} />
                             <DataComponent
                                 type="monotone"
                                 dataKey={chartConfig.yAxis}
@@ -1433,28 +1434,31 @@ runQuery();`;
         );
     };
 
+    const closeSaveModal = () => {
+        setShowSaveModal(false);
+        setIsCloning(false);
+        setNewQueryName('');
+    };
+
     return (
-        <Card className="overflow-hidden p-0 border-[var(--primary)]/20 shadow-xl shadow-[var(--primary)]/5">
-            <div className="p-6 flex items-center justify-between bg-[var(--primary)]/5">
+        <Card className="overflow-hidden p-0">
+            <div className="flex flex-wrap items-center justify-between gap-4 p-6">
                 <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-[var(--primary)]/20 flex items-center justify-center shrink-0">
-                        <Terminal className="w-5 h-5 text-[var(--primary)]" />
-                    </div>
                     <div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--primary)]">Data Lab</span>
-                        <h3 className="text-[14px] font-bold">Managed Query Browser</h3>
+                        <h2 className="font-mono text-xl font-semibold tracking-tight sm:text-[1.375rem]">Data Lab</h2>
+                        <p className="mt-1 text-[0.9375rem] text-[var(--muted-foreground)]">Ask your database a question. Queries here can read, not change.</p>
                     </div>
                 </div>
                 <div className="flex items-center gap-6">
                     {performanceData && (
                         <>
                             <div className="text-right hidden md:block">
-                                <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Avg Latency</span>
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--primary)]">{performanceData.avgLatency}ms</span>
+                                <span className="block text-sm text-[var(--muted-foreground)]">Average</span>
+                                <span className="text-sm font-semibold text-[var(--primary)]">{performanceData.avgLatency}ms</span>
                             </div>
                             <div className="text-right hidden md:block">
-                                <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Success Rate</span>
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--success)]">{performanceData.successRate}%</span>
+                                <span className="block text-sm text-[var(--muted-foreground)]">Worked</span>
+                                <span className="text-sm font-semibold text-[var(--success)]">{performanceData.successRate}%</span>
                             </div>
                         </>
                     )}
@@ -1462,10 +1466,10 @@ runQuery();`;
                         variant="ghost"
                         size="sm"
                         onClick={() => setShowInsights(!showInsights)}
-                        className={`h-8 px-3 text-[10px] font-bold uppercase tracking-wider ${showInsights ? 'bg-[var(--primary)]/10 text-[var(--primary)]' : 'text-[var(--muted-foreground)]'}`}
+                        className={`h-8 px-3 text-sm font-semibold ${showInsights ? 'bg-[var(--primary)]/10 text-[var(--primary)]': 'text-[var(--muted-foreground)]'}`}
                     >
                         <BarChart2 className="w-4 h-4 mr-2" />
-                        Performance Insights
+                        Speed
                     </Button>
                 </div>
             </div>
@@ -1477,34 +1481,34 @@ runQuery();`;
                     variant="ghost"
                     size="sm"
                     onClick={() => setActiveTab('editor')}
-                    className={`h-8 px-3 text-[10px] font-bold uppercase tracking-wider rounded-none border-b-2 transition-all ${activeTab === 'editor' ? 'border-[var(--primary)] text-[var(--primary)] bg-[var(--primary)]/5' : 'border-transparent text-[var(--muted-foreground)]'}`}
+                    className={`h-8 px-3 text-sm font-semibold rounded-none border-b-2 transition-all ${activeTab === 'editor'? 'border-[var(--primary)] text-[var(--primary)] bg-[var(--primary)]/5': 'border-transparent text-[var(--muted-foreground)]'}`}
                 >
                     <Terminal className="w-3.5 h-3.5 mr-2" />
-                    Query Editor
+                    Query
                 </Button>
                 <Button
                     variant="ghost"
                     size="sm"
                     onClick={() => setActiveTab('saved')}
-                    className={`h-8 px-3 text-[10px] font-bold uppercase tracking-wider rounded-none border-b-2 transition-all ${activeTab === 'saved' ? 'border-[var(--primary)] text-[var(--primary)] bg-[var(--primary)]/5' : 'border-transparent text-[var(--muted-foreground)]'}`}
+                    className={`h-8 px-3 text-sm font-semibold rounded-none border-b-2 transition-all ${activeTab === 'saved'? 'border-[var(--primary)] text-[var(--primary)] bg-[var(--primary)]/5': 'border-transparent text-[var(--muted-foreground)]'}`}
                 >
                     <Save className="w-3.5 h-3.5 mr-2" />
-                    Saved Queries
+                    Saved
                 </Button>
                 <Button
                     variant="ghost"
                     size="sm"
                     onClick={() => setActiveTab('history')}
-                    className={`h-8 px-3 text-[10px] font-bold uppercase tracking-wider rounded-none border-b-2 transition-all ${activeTab === 'history' ? 'border-[var(--primary)] text-[var(--primary)] bg-[var(--primary)]/5' : 'border-transparent text-[var(--muted-foreground)]'}`}
+                    className={`h-8 px-3 text-sm font-semibold rounded-none border-b-2 transition-all ${activeTab === 'history'? 'border-[var(--primary)] text-[var(--primary)] bg-[var(--primary)]/5': 'border-transparent text-[var(--muted-foreground)]'}`}
                 >
                     <History className="w-3.5 h-3.5 mr-2" />
-                    Query History
+                    History
                 </Button>
                 <Button
                     variant="ghost"
                     size="sm"
                     onClick={() => setActiveTab('dashboards')}
-                    className={`h-8 px-3 text-[10px] font-bold uppercase tracking-wider rounded-none border-b-2 transition-all ${activeTab === 'dashboards' ? 'border-[var(--primary)] text-[var(--primary)] bg-[var(--primary)]/5' : 'border-transparent text-[var(--muted-foreground)]'}`}
+                    className={`h-8 px-3 text-sm font-semibold rounded-none border-b-2 transition-all ${activeTab === 'dashboards'? 'border-[var(--primary)] text-[var(--primary)] bg-[var(--primary)]/5': 'border-transparent text-[var(--muted-foreground)]'}`}
                 >
                     <BarChart2 className="w-3.5 h-3.5 mr-2" />
                     Dashboards
@@ -1514,10 +1518,10 @@ runQuery();`;
                         variant="ghost"
                         size="sm"
                         onClick={() => setActiveTab('audit')}
-                        className={`h-8 px-3 text-[10px] font-bold uppercase tracking-wider rounded-none border-b-2 transition-all ${activeTab === 'audit' ? 'border-[var(--primary)] text-[var(--primary)] bg-[var(--primary)]/5' : 'border-transparent text-[var(--muted-foreground)]'}`}
+                        className={`h-8 px-3 text-sm font-semibold rounded-none border-b-2 transition-all ${activeTab === 'audit'? 'border-[var(--primary)] text-[var(--primary)] bg-[var(--primary)]/5': 'border-transparent text-[var(--muted-foreground)]'}`}
                     >
                         <ShieldAlert className="w-3.5 h-3.5 mr-2" />
-                        Compliance Audit
+                        Who ran what
                     </Button>
                 )}
             </div>
@@ -1527,61 +1531,57 @@ runQuery();`;
                     <div className="space-y-4 animate-fade-in">
                         <div className="flex items-center justify-between">
                             <div className="flex items-center gap-3">
-                                <div className="w-10 h-10 rounded-xl bg-[var(--primary)]/10 flex items-center justify-center shrink-0">
-                                    <ShieldAlert className="w-5 h-5 text-[var(--primary)]" />
-                                </div>
                                 <div>
-                                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Compliance Monitoring</span>
-                                    <h3 className="text-[14px] font-bold">Query Audit Logs</h3>
+                                    <h2 className="font-mono text-xl font-semibold tracking-tight">Who ran what</h2>
                                 </div>
                             </div>
                             <Button
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => fetchProjectStorageAuditLogs(projectId, selectedId)}
-                                className="h-8 px-3 text-[10px] font-bold uppercase tracking-wider text-[var(--primary)] hover:bg-[var(--primary)]/10"
+                                className="h-8 px-3 text-sm font-semibold text-[var(--primary)] hover:bg-[var(--primary)]/10"
                             >
                                 <RefreshCw className="w-3.5 h-3.5 mr-2" />
                                 Refresh Logs
                             </Button>
                         </div>
 
-                        <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--background)]">
+                        <div className="overflow-x-auto rounded-[20px] border border-[var(--border)] bg-[var(--background)]">
                             <table className="w-full text-left border-collapse">
                                 <thead>
                                     <tr className="bg-[var(--muted)]/20 border-b border-[var(--border)]">
-                                        <th className="p-3 text-[11px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Timestamp</th>
-                                        <th className="p-3 text-[11px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">User</th>
-                                        <th className="p-3 text-[11px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Query</th>
-                                        <th className="p-3 text-[11px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Status</th>
-                                        <th className="p-3 text-[11px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] text-right">Actions</th>
+                                        <th className="p-3 text-sm text-[var(--muted-foreground)]">Timestamp</th>
+                                        <th className="p-3 text-sm text-[var(--muted-foreground)]">User</th>
+                                        <th className="p-3 text-sm text-[var(--muted-foreground)]">Query</th>
+                                        <th className="p-3 text-sm text-[var(--muted-foreground)]">Status</th>
+                                        <th className="p-3 text-sm text-[var(--muted-foreground)] text-right">Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {auditLogs.length === 0 ? (
                                         <tr>
                                             <td colSpan={5} className="p-8 text-center">
-                                                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]/50">No audit logs found</span>
+                                                <span className="text-sm text-[var(--muted-foreground)]/50">No audit logs found</span>
                                             </td>
                                         </tr>
                                     ) : (
                                         auditLogs.map((log) => (
                                             <tr key={log.id} className="border-b border-[var(--border)] last:border-0 hover:bg-[var(--muted)]/5 transition-colors">
-                                                <td className="p-3 text-[13px] font-mono whitespace-nowrap">
+                                                <td className="p-3 text-sm font-mono whitespace-nowrap">
                                                     {new Date(log.timestamp).toLocaleString()}
                                                 </td>
-                                                <td className="p-3 text-[13px] font-bold uppercase tracking-wider text-[var(--primary)]">
+                                                <td className="p-3 text-sm font-semibold text-[var(--primary)]">
                                                     {log.userEmail}
                                                 </td>
-                                                <td className="p-3 text-[13px] font-mono max-w-[300px] truncate">
+                                                <td className="p-3 text-sm font-mono max-w-[300px] truncate">
                                                     {log.query}
                                                 </td>
                                                 <td className="p-3">
                                                     <span className={cn(
-                                                        "text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded",
+                                                        "text-sm font-semibold px-1.5 py-0.5 rounded",
                                                         log.success ? "bg-[var(--success)]/10 text-[var(--success)]" : "bg-[var(--error)]/10 text-[var(--error)]"
                                                     )}>
-                                                        {log.success ? 'SUCCESS' : 'FAILED'}
+                                                        {log.success ? 'Worked' : 'Failed'}
                                                     </span>
                                                 </td>
                                                 <td className="p-3 text-right">
@@ -1589,7 +1589,7 @@ runQuery();`;
                                                         variant="ghost"
                                                         size="sm"
                                                         onClick={() => setViewingAuditQuery(log.query)}
-                                                        className="h-7 px-2 text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] hover:text-[var(--primary)]"
+                                                        className="h-7 px-2 text-sm text-[var(--muted-foreground)] hover:text-[var(--primary)]"
                                                     >
                                                         <Eye className="w-3.5 h-3.5 mr-1.5" />
                                                         View Query
@@ -1603,33 +1603,32 @@ runQuery();`;
                         </div>
                     </div>
                 ) : activeTab === 'editor' ? (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                    <div className="space-y-2">
-                        <Label className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Select Connector</Label>
-                        <select
+                <div className="grid gap-6">
+                    <div className="grid max-w-sm gap-2">
+                        <Label htmlFor="lab-database">Database</Label>
+                        <NativeSelect id="lab-database"
                             value={selectedId}
                             onChange={(e) => setSelectedId(e.target.value)}
-                                    className="w-full h-10 px-3 rounded-lg bg-[var(--muted)]/20 border border-[var(--border)] text-[10px] font-bold uppercase tracking-wider focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/50"
                         >
                             {connectors.map(c => (
-                                <option key={c.id} value={c.id}>{c.name} ({c.type.toUpperCase()})</option>
+                                <option key={c.id} value={c.id}>{c.name} ({storageTypeName(c.type)})</option>
                             ))}
-                        </select>
+                        </NativeSelect>
                     </div>
-                    <div className="md:col-span-2 space-y-2">
+                    <div className="min-w-0 space-y-2">
                         <div className="flex items-center justify-between">
-                            <Label className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">
-                                {selectedConnector?.type.includes('sql') || selectedConnector?.type === 'planetscale' ? 'SQL Query (Read-Only)' : 'NoSQL Filter / JSON'}
+                            <Label>
+                                {selectedConnector?.type.includes('sql') || selectedConnector?.type === 'planetscale' ? 'Query' : 'Filter, as JSON'}
                             </Label>
                             <Button
                                 variant="ghost"
                                 size="sm"
-                                className="h-6 text-[10px] font-bold uppercase tracking-wider text-[var(--primary)]"
+                                className="h-6 text-sm font-semibold text-[var(--primary)]"
                                 onClick={discoverSchema}
                                 disabled={isDiscovering}
                             >
                                 {isDiscovering ? <Loader2 className="w-3 h-3 animate-spin mr-1.5" /> : <Search className="w-3 h-3 mr-1.5" />}
-                                Discover Schema
+                                Show the tables
                             </Button>
                         </div>
                             <div className="relative space-y-4">
@@ -1646,16 +1645,16 @@ runQuery();`;
                                                     : "{ \"collection\": \"users\", \"filter\": { \"id\": \":id\" } }"
                                         }
                                     />
-                                    <div className="absolute bottom-4 right-4 flex items-center gap-2">
+                                    <div className="mt-3 flex flex-wrap items-center gap-2">
                                     {selectedConnector?.type === 'bigquery' && (
                                         <div className="flex items-center gap-2 mr-2">
                                             {bqEstimate ? (
                                                 <div className="flex flex-col items-end">
-                                                    <span className="text-[10px] font-bold text-[var(--primary)] uppercase tracking-wider">
-                                                        {(bqEstimate.bytesScanned / (1024 * 1024 * 1024)).toFixed(2)} GB SCANNED
+                                                    <span className="text-sm font-semibold text-[var(--primary)]">
+                                                        {(bqEstimate.bytesScanned / (1024 * 1024 * 1024)).toFixed(2)} GB scanned
                                                     </span>
-                                                    <span className="text-[10px] font-bold text-[var(--muted-foreground)] uppercase">
-                                                        EST. COST: ${bqEstimate.estimatedCost}
+                                                    <span className="text-sm text-[var(--muted-foreground)]">
+                                                        about ${bqEstimate.estimatedCost}
                                                     </span>
                                                 </div>
                                             ) : isEstimating && (
@@ -1666,28 +1665,28 @@ runQuery();`;
                                                 size="sm"
                                                 onClick={() => getBigQueryEstimate(query)}
                                                 disabled={isEstimating || !query.trim()}
-                                                className="h-8 px-2 text-[10px] font-bold uppercase tracking-wider text-[var(--primary)] hover:bg-[var(--primary)]/10"
+                                                className="h-8 px-2 text-sm font-semibold text-[var(--primary)] hover:bg-[var(--primary)]/10"
                                             >
-                                                Estimate Cost
+                                                Estimate the cost
                                             </Button>
                                         </div>
                                     )}
-                                <div className="relative">
+                                <div className="relative flex flex-wrap items-center gap-2">
                                     <Button
                                         variant="ghost"
                                         size="sm"
                                         onClick={exportDataDictionary}
-                                        className="h-6 px-2 text-[10px] font-bold uppercase tracking-wider text-[var(--primary)] hover:bg-[var(--primary)]/10"
+                                        className="h-10 px-4 text-sm text-[var(--muted-foreground)] hover:text-[var(--primary)] hover:bg-[var(--primary)]/10"
                                     >
                                         <FileSpreadsheet className="w-3 h-3 mr-1.5" />
-                                        Export Dictionary
+                                        Export table list
                                     </Button>
                                     <Button
                                         variant="ghost"
                                         size="sm"
                                         onClick={() => setShowTemplates(!showTemplates)}
                                         className={cn(
-                                            "h-10 px-4 text-[10px] font-bold uppercase tracking-wider transition-colors",
+                                            "h-10 px-4 text-sm font-semibold transition-colors",
                                             showTemplates ? "text-[var(--primary)] bg-[var(--primary)]/10" : "text-[var(--muted-foreground)] hover:text-[var(--primary)] hover:bg-[var(--primary)]/10"
                                         )}
                                         title="Query Templates"
@@ -1696,9 +1695,9 @@ runQuery();`;
                                         Templates
                                     </Button>
                                     {showTemplates && (
-                                        <div className="absolute bottom-full mb-2 right-0 w-64 bg-[var(--popover)] border border-[var(--border)] rounded-xl shadow-2xl p-2 z-50 animate-in slide-in-from-bottom-2 fade-in">
+                                        <div className="absolute bottom-full left-0 mb-2 w-64 bg-[var(--popover)] border border-[var(--border)] rounded-[20px] p-2 z-50 animate-in slide-in-from-bottom-2 fade-in">
                                             <div className="p-2 border-b border-[var(--border)] mb-1">
-                                                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">QUICK TEMPLATES</span>
+                                                <span className="text-sm text-[var(--muted-foreground)]">Quick templates</span>
                                             </div>
                                             <div className="space-y-1">
                                                 {templates.map(t => (
@@ -1710,13 +1709,13 @@ runQuery();`;
                                                         }}
                                                         className="w-full text-left p-2 hover:bg-[var(--primary)]/10 rounded-xl transition-colors group"
                                                     >
-                                                        <span className="block text-[10px] font-bold uppercase tracking-wider group-hover:text-[var(--primary)]">{t.name}</span>
-                                                        <code className="block text-[12px] font-mono text-[var(--muted-foreground)] truncate">{t.query}</code>
+                                                        <span className="block text-sm font-semibold group-hover:text-[var(--primary)]">{t.name}</span>
+                                                        <code className="block text-sm font-mono text-[var(--muted-foreground)] truncate">{t.query}</code>
                                                     </button>
                                                 ))}
                                                 {templates.length === 0 && (
                                                     <div className="p-4 text-center">
-                                                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">NO TEMPLATES AVAILABLE</span>
+                                                        <span className="text-sm text-[var(--muted-foreground)]">No templates available</span>
                                                     </div>
                                                 )}
                                             </div>
@@ -1728,7 +1727,7 @@ runQuery();`;
                                     size="sm"
                                     onClick={formatQuery}
                                     disabled={!query.trim()}
-                                    className="h-10 px-4 text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] hover:text-[var(--primary)] hover:bg-[var(--primary)]/10"
+                                    className="h-10 px-4 text-sm text-[var(--muted-foreground)] hover:text-[var(--primary)] hover:bg-[var(--primary)]/10"
                                     title="Format Query"
                                 >
                                     <AlignLeft className="w-4 h-4 mr-2" />
@@ -1739,7 +1738,7 @@ runQuery();`;
                                     size="sm"
                                     onClick={() => setShowSaveModal(true)}
                                     disabled={!query.trim()}
-                                    className="h-10 px-4 text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] hover:text-[var(--primary)] hover:bg-[var(--primary)]/10"
+                                    className="h-10 px-4 text-sm text-[var(--muted-foreground)] hover:text-[var(--primary)] hover:bg-[var(--primary)]/10"
                                 >
                                     <Save className="w-4 h-4 mr-2" />
                                     Save
@@ -1750,7 +1749,7 @@ runQuery();`;
                                         size="sm"
                                         onClick={() => executeQuery(undefined, true)}
                                         disabled={isExplaining || isExecuting || !query.trim()}
-                                        className="h-10 px-4 text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] hover:text-[var(--primary)] hover:bg-[var(--primary)]/10"
+                                        className="h-10 px-4 text-sm text-[var(--muted-foreground)] hover:text-[var(--primary)] hover:bg-[var(--primary)]/10"
                                     >
                                         {isExplaining ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Info className="w-4 h-4 mr-2" />}
                                         Explain
@@ -1759,30 +1758,29 @@ runQuery();`;
                                         <MovingBorderButton
                                             onClick={() => executeQuery()}
                                             disabled={isExecuting || !query.trim()}
-                                            containerClassName="h-10 w-32"
-                                            className="text-[10px] font-bold uppercase tracking-wider"
+                                            className="ml-auto"
                                         >
                                             {isExecuting ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Play className="w-4 h-4 mr-2" />}
-                                            Run Query
+                                            Run
                                         </MovingBorderButton>
                                     </div>
                             </div>
 
                                 {detectedVars.length > 0 && (
-                                    <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--muted)]/5 animate-in slide-in-from-top-2">
+                                    <div className="p-4 rounded-[20px] border border-[var(--border)] bg-[var(--muted)]/5 animate-in slide-in-from-top-2">
                                         <div className="flex items-center gap-2 mb-3">
                                             <div className="w-1.5 h-1.5 rounded-full bg-[var(--primary)]" />
-                                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Query Variables</span>
+                                            <span className="text-sm text-[var(--muted-foreground)]">Values</span>
                                         </div>
                                         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
                                             {detectedVars.map(v => (
                                                 <div key={v} className="space-y-1.5">
-                                                    <Label className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]/70">:{v}</Label>
+                                                    <Label className="text-sm text-[var(--muted-foreground)]/70">:{v}</Label>
                                                     <Input
                                                         value={queryVariables[v] || ''}
                                                         onChange={(e) => setQueryVariables(prev => ({ ...prev, [v]: e.target.value }))}
-                                                        placeholder={`VALUE FOR :${v.toUpperCase()}`}
-                                                        className="h-8 text-[12px] font-mono placeholder:text-[12px] placeholder:font-bold placeholder:uppercase placeholder:tracking-wider"
+                                                        placeholder={`Value for :${v}`}
+                                                        className="h-8 text-sm font-mono"
                                                     />
                                                 </div>
                                             ))}
@@ -1798,8 +1796,8 @@ runQuery();`;
                             <div className="col-span-full py-8 text-center space-y-4 border border-dashed border-[var(--border)] rounded-2xl bg-[var(--muted)]/5">
                                 <Save className="w-8 h-8 text-[var(--muted-foreground)]/30 mx-auto" />
                                 <div className="space-y-1">
-                                    <p className="text-[13px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">No saved queries yet</p>
-                                    <p className="text-[13px] font-medium text-[var(--muted-foreground)]/50">Save frequently used queries for quick access</p>
+                                    <p className="text-sm text-[var(--muted-foreground)]">No saved queries yet</p>
+                                    <p className="text-sm text-[var(--muted-foreground)]/50">Save the ones you use often</p>
                                 </div>
                             </div>
                         ) : (
@@ -1811,8 +1809,8 @@ runQuery();`;
                                                 <Terminal className="w-3.5 h-3.5 text-[var(--primary)]" />
                                             </div>
                                             <div className="flex flex-col">
-                                                <span className="text-[10px] font-bold uppercase tracking-wider truncate max-w-[150px]">{q.name}</span>
-                                                {q.isPublic && <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--success)]">Team Shared</span>}
+                                                <span className="text-sm font-semibold truncate max-w-[150px]">{q.name}</span>
+                                                {q.isPublic && <span className="text-sm font-semibold text-[var(--success)]">Shared</span>}
                                             </div>
                                         </div>
                                         <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -1842,7 +1840,7 @@ runQuery();`;
                                             )}
                                         </div>
                                     </div>
-                                    <pre className="text-[12px] font-mono bg-[var(--muted)]/20 p-2 rounded mb-3 max-h-20 overflow-hidden line-clamp-3 text-[var(--muted-foreground)]">
+                                    <pre className="text-sm font-mono bg-[var(--muted)]/20 p-2 rounded mb-3 max-h-20 overflow-hidden line-clamp-3 text-[var(--muted-foreground)]">
                                         {q.query}
                                     </pre>
                                     <div className="flex gap-2">
@@ -1854,7 +1852,7 @@ runQuery();`;
                                                 setActiveTab('editor');
                                                 executeQuery(q.query);
                                             }}
-                                            className="flex-1 h-8 text-[10px] font-bold uppercase tracking-wider border-[var(--primary)]/20 text-[var(--primary)] hover:bg-[var(--primary)]/10"
+                                            className="flex-1 h-8 text-sm font-semibold border-[var(--primary)]/20 text-[var(--primary)] hover:bg-[var(--primary)]/10"
                                         >
                                             <Play className="w-3 h-3 mr-2" />
                                             Load & Run
@@ -1876,15 +1874,15 @@ runQuery();`;
                                                 {(comments[q.id] || []).map(c => (
                                                     <div key={c.id} className="p-2 rounded bg-[var(--muted)]/10 border border-[var(--border)] space-y-1">
                                                         <div className="flex items-center justify-between">
-                                                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--primary)]">{c.userName}</span>
-                                                            <span className="text-[10px] font-bold text-[var(--muted-foreground)]/60">{new Date(c.createdAt).toLocaleDateString()}</span>
+                                                            <span className="text-sm font-semibold text-[var(--primary)]">{c.userName}</span>
+                                                            <span className="text-sm text-[var(--muted-foreground)]/60">{new Date(c.createdAt).toLocaleDateString()}</span>
                                                         </div>
-                                                        <p className="text-[13px] font-bold text-[var(--foreground)]">{c.text}</p>
+                                                        <p className="text-sm font-semibold text-[var(--foreground)]">{c.text}</p>
                                                     </div>
                                                 ))}
                                                 {(!comments[q.id] || comments[q.id].length === 0) && (
                                                     <div className="text-center py-2">
-                                                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]/40">No comments yet</span>
+                                                        <span className="text-sm text-[var(--muted-foreground)]/40">No comments yet</span>
                                                     </div>
                                                 )}
                                             </div>
@@ -1892,8 +1890,8 @@ runQuery();`;
                                                 <Input
                                                     value={newComment}
                                                     onChange={(e) => setNewComment(e.target.value)}
-                                                    placeholder="ADD COMMENT..."
-                                                    className="h-8 text-[10px] font-bold uppercase tracking-wider placeholder:text-[12px] font-bold"
+                                                    placeholder="Add comment..."
+                                                    className="h-8 text-sm font-semibold placeholder:text-sm font-semibold"
                                                     onKeyDown={(e) => e.key === 'Enter' && postComment(q.id)}
                                                 />
                                                 <Button
@@ -1917,8 +1915,8 @@ runQuery();`;
                             <div className="col-span-full py-12 text-center space-y-4 border border-dashed border-[var(--border)] rounded-2xl bg-[var(--muted)]/5">
                                 <BarChart2 className="w-10 h-10 text-[var(--muted-foreground)]/30 mx-auto" />
                                 <div className="space-y-1">
-                                    <p className="text-[13px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">No dashboard widgets yet</p>
-                                    <p className="text-[13px] font-medium text-[var(--muted-foreground)]/50">Add query results or charts to your dashboard for quick visualization</p>
+                                    <p className="text-sm text-[var(--muted-foreground)]">No dashboard widgets yet</p>
+                                    <p className="text-sm text-[var(--muted-foreground)]/50">Add query results or charts to your dashboard for quick visualization</p>
                                 </div>
                             </div>
                         ) : (
@@ -1932,14 +1930,14 @@ runQuery();`;
                                                     <BarChart2 className="w-3 h-3 text-[var(--primary)]" />
                                                 </div>
                                                 <div className="flex flex-col min-w-0">
-                                                    <span className="text-[10px] font-bold uppercase tracking-wider truncate">{widget.name}</span>
+                                                    <span className="text-sm font-semibold truncate">{widget.name}</span>
                                                     <div className="flex items-center gap-2">
-                                                        <span className="text-[10px] font-bold uppercase text-[var(--muted-foreground)]/60 truncate">{widgetConnector?.name || 'UNKNOWN STORAGE'}</span>
+                                                        <span className="text-sm text-[var(--muted-foreground)]/60 truncate">{widgetConnector?.name || 'Unknown database'}</span>
                                                         {widget.isPublic && (
-                                                            <span className="text-[10px] font-bold uppercase text-[var(--success)] shrink-0">Shared</span>
+                                                            <span className="text-sm font-semibold text-[var(--success)] shrink-0">Shared</span>
                                                         )}
                                                         {widget.refreshInterval && widget.refreshInterval > 0 && (
-                                                            <span className="text-[10px] font-bold uppercase text-[var(--primary)] shrink-0 flex items-center">
+                                                            <span className="text-sm font-semibold text-[var(--primary)] shrink-0 flex items-center">
                                                                 <RefreshCw className="w-2.5 h-2.5 mr-1 animate-spin-slow" />
                                                                 {widget.refreshInterval}s
                                                             </span>
@@ -1951,10 +1949,10 @@ runQuery();`;
                                                 <select
                                                     value={widget.refreshInterval || 0}
                                                     onChange={(e) => updateDashboardWidget(widget.id, { refreshInterval: parseInt(e.target.value) })}
-                                                    className="h-6 px-1 rounded bg-[var(--muted)]/20 border border-[var(--border)] text-[10px] font-bold uppercase tracking-wider"
+                                                    className="h-6 px-1 rounded bg-[var(--muted)]/20 border border-[var(--border)] text-sm font-semibold"
                                                     title="Auto-refresh interval"
                                                 >
-                                                    <option value={0}>OFF</option>
+                                                    <option value={0}>Off</option>
                                                     <option value={30}>30S</option>
                                                     <option value={60}>60S</option>
                                                     <option value={300}>5M</option>
@@ -2022,12 +2020,12 @@ runQuery();`;
                             <div className="py-8 text-center space-y-4 border border-dashed border-[var(--border)] rounded-2xl bg-[var(--muted)]/5">
                                 <History className="w-8 h-8 text-[var(--muted-foreground)]/30 mx-auto" />
                                 <div className="space-y-1">
-                                    <p className="text-[13px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Query history is empty</p>
-                                    <p className="text-[13px] font-medium text-[var(--muted-foreground)]/50">Your recently executed queries will appear here</p>
+                                    <p className="text-sm text-[var(--muted-foreground)]">Query history is empty</p>
+                                    <p className="text-sm text-[var(--muted-foreground)]/50">Your recently executed queries will appear here</p>
                                 </div>
                             </div>
                         ) : (
-                            <div className="border border-[var(--border)] rounded-xl overflow-hidden bg-[var(--background)]">
+                            <div className="border border-[var(--border)] rounded-[20px] overflow-hidden bg-[var(--background)]">
                                 {history.map((h, i) => (
                                     <div
                                         key={h.id}
@@ -2040,20 +2038,20 @@ runQuery();`;
                                             </div>
                                             <div className="space-y-1 flex-1">
                                                 <div className="flex items-center gap-3">
-                                                    <code className="text-[12px] font-mono text-[var(--foreground)] line-clamp-1">{h.query}</code>
-                                                    {h.error && <span className="text-[10px] font-bold uppercase bg-[var(--error)]/10 text-[var(--error)] px-1 rounded">Error</span>}
+                                                    <code className="text-sm font-mono text-[var(--foreground)] line-clamp-1">{h.query}</code>
+                                                    {h.error && <span className="text-sm font-semibold bg-[var(--error)]/10 text-[var(--error)] px-1 rounded">Error</span>}
                                                 </div>
                                                 <div className="flex items-center gap-3">
-                                                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]/60">
+                                                    <span className="text-sm text-[var(--muted-foreground)]/60">
                                                         {new Date(h.timestamp).toLocaleString()}
                                                     </span>
                                                     {h.executionTimeMs !== undefined && (
-                                                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--primary)]/60">
+                                                        <span className="text-sm font-semibold text-[var(--primary)]/60">
                                                             {h.executionTimeMs}ms
                                                         </span>
                                                     )}
                                                     {h.rowCount !== undefined && (
-                                                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--success)]/60">
+                                                        <span className="text-sm font-semibold text-[var(--success)]/60">
                                                             {h.rowCount} rows
                                                         </span>
                                                     )}
@@ -2068,7 +2066,7 @@ runQuery();`;
                                                 setActiveTab('editor');
                                                 executeQuery(h.query);
                                             }}
-                                            className="h-8 px-3 text-[10px] font-bold uppercase tracking-wider text-[var(--primary)] opacity-0 group-hover:opacity-100 transition-opacity"
+                                            className="h-8 px-3 text-sm font-semibold text-[var(--primary)] opacity-0 group-hover:opacity-100 transition-opacity"
                                         >
                                             <ChevronRight className="w-3.5 h-3.5 mr-1" />
                                             Re-run
@@ -2086,27 +2084,27 @@ runQuery();`;
                         <div className="md:col-span-1 space-y-4">
                             <div className="flex items-center gap-2">
                                 <TrendingUp className="w-4 h-4 text-[var(--primary)]" />
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--primary)]">Historical Performance</span>
+                                <span className="text-sm font-semibold text-[var(--primary)]">Historical Performance</span>
                             </div>
                             <div className="space-y-3">
                                 <div>
-                                    <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Uptime / Success</span>
-                                    <span className="text-[10px] font-bold text-[var(--success)]">{performanceData.successRate}%</span>
+                                    <span className="block text-sm text-[var(--muted-foreground)]">Uptime / Success</span>
+                                    <span className="text-sm font-semibold text-[var(--success)]">{performanceData.successRate}%</span>
                                 </div>
                                 <div>
-                                    <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Avg Execution</span>
-                                    <span className="text-[10px] font-bold text-[var(--primary)]">{performanceData.avgLatency}ms</span>
+                                    <span className="block text-sm text-[var(--muted-foreground)]">Avg Execution</span>
+                                    <span className="text-sm font-semibold text-[var(--primary)]">{performanceData.avgLatency}ms</span>
                                 </div>
                                 <div>
-                                    <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Queries (Last 100)</span>
-                                    <span className="text-[10px] font-bold text-[var(--foreground)]">{performanceData.totalQueries}</span>
+                                    <span className="block text-sm text-[var(--muted-foreground)]">Queries (Last 100)</span>
+                                    <span className="text-sm font-semibold text-[var(--foreground)]">{performanceData.totalQueries}</span>
                                 </div>
                             </div>
                         </div>
                         <div className="md:col-span-3 space-y-4">
                             <div className="flex items-center justify-between">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Response Time Trend</span>
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] bg-[var(--muted)]/20 px-1.5 py-0.5 rounded">Last 7 Days</span>
+                                <span className="text-sm text-[var(--muted-foreground)]">Response Time Trend</span>
+                                <span className="text-sm text-[var(--muted-foreground)] bg-[var(--muted)]/20 px-1.5 py-0.5 rounded">Last 7 Days</span>
                             </div>
                             <div className="h-24 flex items-end gap-1.5">
                                 {(performanceData.timeseries || []).map((day, i) => (
@@ -2115,21 +2113,21 @@ runQuery();`;
                                             className="w-full bg-[var(--primary)]/40 hover:bg-[var(--primary)] transition-colors rounded-t-sm"
                                             style={{ height: `${Math.min(100, (day.avgLatency / 100) * 100)}%` }}
                                         />
-                                        <div className="absolute -top-8 left-1/2 -translate-x-1/2 bg-[var(--popover)] text-[10px] font-bold px-2 py-1 rounded shadow-lg border border-[var(--border)] opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-10">
+                                        <div className="absolute -top-8 left-1/2 -translate-x-1/2 bg-[var(--popover)] text-sm font-semibold px-2 py-1 rounded shadow-lg border border-[var(--border)] opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-10">
                                             {day.date}: {Math.round(day.avgLatency)}ms
                                         </div>
                                     </div>
                                 ))}
                                 {(!performanceData.timeseries || performanceData.timeseries.length === 0) && (
                                     <div className="w-full h-full flex items-center justify-center border border-dashed border-[var(--border)] rounded-lg">
-                                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Insufficient Data</span>
+                                        <span className="text-sm text-[var(--muted-foreground)]">Insufficient Data</span>
                                     </div>
                                 )}
                             </div>
                             <div className="flex justify-between">
                                 {(performanceData.timeseries || []).map((day, i) => (
-                                    <span key={i} className="text-[10px] font-bold uppercase text-[var(--muted-foreground)]">
-                                        {new Date(day.date).toLocaleDateString(undefined, { weekday: 'short' }).toUpperCase()}
+                                    <span key={i} className="text-sm text-[var(--muted-foreground)]">
+                                        {new Date(day.date).toLocaleDateString(undefined, { weekday: 'short' })}
                                     </span>
                                 ))}
                             </div>
@@ -2140,17 +2138,17 @@ runQuery();`;
                           <div className="pt-4 border-t border-[var(--primary)]/10 space-y-3">
                               <div className="flex items-center gap-2">
                                   <AlertTriangle className="w-3.5 h-3.5 text-[var(--error)]" />
-                                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--error)]">Performance Hotspots (Slow Queries)</span>
+                                  <span className="text-sm font-semibold text-[var(--error)]">Performance Hotspots (Slow Queries)</span>
                               </div>
                               <div className="grid grid-cols-1 gap-2">
                                   {performanceData.hotspots.map((h, i) => (
                                       <div key={i} className="p-2 rounded bg-[var(--background)] border border-[var(--border)] flex items-center justify-between group">
                                           <div className="flex items-center gap-3 overflow-hidden">
-                                              <span className="text-[10px] font-bold text-[var(--muted-foreground)] bg-[var(--muted)]/20 px-1.5 py-0.5 rounded shrink-0">{h.count}X</span>
-                                              <code className="text-[12px] font-mono truncate text-[var(--foreground)]">{h.query}</code>
+                                              <span className="text-sm text-[var(--muted-foreground)] bg-[var(--muted)]/20 px-1.5 py-0.5 rounded shrink-0">{h.count}X</span>
+                                              <code className="text-sm font-mono truncate text-[var(--foreground)]">{h.query}</code>
                                           </div>
                                           <div className="flex items-center gap-3 shrink-0">
-                                              <span className="text-[10px] font-bold text-[var(--error)]">{h.avgLatency}ms</span>
+                                              <span className="text-sm font-semibold text-[var(--error)]">{h.avgLatency}ms</span>
                                               <Button
                                                   variant="ghost"
                                                   size="sm"
@@ -2158,7 +2156,7 @@ runQuery();`;
                                                       setQuery(h.query);
                                                       setActiveTab('editor');
                                                   }}
-                                                  className="h-6 px-2 text-[10px] font-bold uppercase tracking-wider text-[var(--primary)] opacity-0 group-hover:opacity-100 transition-opacity"
+                                                  className="h-6 px-2 text-sm font-semibold text-[var(--primary)] opacity-0 group-hover:opacity-100 transition-opacity"
                                               >
                                                   Optimize
                                               </Button>
@@ -2177,15 +2175,15 @@ runQuery();`;
                             <div className="flex items-center gap-4">
                                 <div className="flex items-center gap-2">
                                     <Info className="w-4 h-4 text-[var(--primary)]" />
-                                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--primary)]">Schema Insight</span>
+                                    <span className="text-sm font-semibold text-[var(--primary)]">Schema Insight</span>
                                 </div>
-                                <div className="flex items-center gap-1 bg-[var(--muted)]/20 p-0.5 rounded-lg border border-[var(--border)]">
+                                <div className="flex items-center gap-1 bg-[var(--muted)]/20 p-0.5 rounded-[20px] border border-[var(--border)]">
                                     <Button
                                         variant="ghost"
                                         size="sm"
                                         onClick={() => addToDashboard(`DASHBOARD WIDGET ${dashboards.length + 1}`)}
                                         disabled={isSavingDashboard}
-                                        className="h-6 px-2 text-[10px] font-bold uppercase tracking-wider text-[var(--primary)] hover:bg-[var(--primary)]/10"
+                                        className="h-6 px-2 text-sm font-semibold text-[var(--primary)] hover:bg-[var(--primary)]/10"
                                     >
                                         {isSavingDashboard ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : <BarChart2 className="w-3.5 h-3.5 mr-1.5" />}
                                         Add to Dashboard
@@ -2195,8 +2193,8 @@ runQuery();`;
                                         size="sm"
                                         onClick={() => setSchemaView('list')}
                                         className={cn(
-                                            "h-6 px-2 text-[10px] font-bold uppercase tracking-wider",
-                                            schemaView === 'list' ? "bg-[var(--background)] shadow-sm text-[var(--primary)]" : "text-[var(--muted-foreground)]"
+                                            "h-6 px-2 text-sm font-semibold",
+                                            schemaView === 'list' ? "bg-[var(--background)] text-[var(--primary)]" : "text-[var(--muted-foreground)]"
                                         )}
                                     >
                                         <Table className="w-3 h-3 mr-1.5" />
@@ -2207,8 +2205,8 @@ runQuery();`;
                                         size="sm"
                                         onClick={() => setSchemaView('graph')}
                                         className={cn(
-                                            "h-6 px-2 text-[10px] font-bold uppercase tracking-wider",
-                                            schemaView === 'graph' ? "bg-[var(--background)] shadow-sm text-[var(--primary)]" : "text-[var(--muted-foreground)]"
+                                            "h-6 px-2 text-sm font-semibold",
+                                            schemaView === 'graph' ? "bg-[var(--background)] text-[var(--primary)]" : "text-[var(--muted-foreground)]"
                                         )}
                                     >
                                         <Network className="w-3 h-3 mr-1.5" />
@@ -2222,7 +2220,7 @@ runQuery();`;
                                         variant="ghost"
                                         size="sm"
                                         onClick={exportTypeScript}
-                                        className="h-6 text-[10px] font-bold uppercase tracking-wider text-[var(--primary)] hover:bg-[var(--primary)]/10"
+                                        className="h-6 text-sm font-semibold text-[var(--primary)] hover:bg-[var(--primary)]/10"
                                     >
                                         <FileCode className="w-3 h-3 mr-1.5" />
                                         Types (TS)
@@ -2231,7 +2229,7 @@ runQuery();`;
                                         variant="ghost"
                                         size="sm"
                                         onClick={exportPrismaSchema}
-                                        className="h-6 text-[10px] font-bold uppercase tracking-wider text-[var(--primary)] hover:bg-[var(--primary)]/10"
+                                        className="h-6 text-sm font-semibold text-[var(--primary)] hover:bg-[var(--primary)]/10"
                                     >
                                         <Database className="w-3 h-3 mr-1.5" />
                                         Prisma
@@ -2240,7 +2238,7 @@ runQuery();`;
                                         variant="ghost"
                                         size="sm"
                                         onClick={exportDrizzleSchema}
-                                        className="h-6 text-[10px] font-bold uppercase tracking-wider text-[var(--primary)] hover:bg-[var(--primary)]/10"
+                                        className="h-6 text-sm font-semibold text-[var(--primary)] hover:bg-[var(--primary)]/10"
                                     >
                                         <Database className="w-3 h-3 mr-1.5" />
                                         Drizzle
@@ -2252,7 +2250,7 @@ runQuery();`;
                                     variant="ghost"
                                     size="sm"
                                     onClick={exportTypeScript}
-                                    className="h-6 text-[10px] font-bold uppercase tracking-wider text-[var(--primary)] hover:bg-[var(--primary)]/10"
+                                    className="h-6 text-sm font-semibold text-[var(--primary)] hover:bg-[var(--primary)]/10"
                                 >
                                     <FileCode className="w-3 h-3 mr-1.5" />
                                     Interfaces (TS)
@@ -2271,15 +2269,15 @@ runQuery();`;
                             <div className="space-y-3">
                                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                     <div className="flex items-center gap-4">
-                                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Entities</span>
-                                        <div className="flex items-center gap-1 bg-[var(--muted)]/20 p-0.5 rounded-lg border border-[var(--border)]">
+                                        <span className="text-sm text-[var(--muted-foreground)]">Entities</span>
+                                        <div className="flex items-center gap-1 bg-[var(--muted)]/20 p-0.5 rounded-[20px] border border-[var(--border)]">
                                             {(['all', 'tables', 'collections'] as const).map(t => (
                                                 <button
                                                     key={t}
                                                     onClick={() => setEntityTypeFilter(t)}
                                                     className={cn(
-                                                        "h-5 px-2 text-[10px] font-bold uppercase tracking-wider rounded-md transition-all",
-                                                        entityTypeFilter === t ? "bg-[var(--background)] shadow-sm text-[var(--primary)]" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                                                        "h-5 px-2 text-sm font-semibold rounded-md transition-all",
+                                                        entityTypeFilter === t ? "bg-[var(--background)] text-[var(--primary)]" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                                                     )}
                                                 >
                                                     {t}
@@ -2293,8 +2291,8 @@ runQuery();`;
                                             type="text"
                                             value={entitySearchQuery}
                                             onChange={(e) => setEntitySearchQuery(e.target.value)}
-                                            placeholder="SEARCH ENTITIES..."
-                                            className="w-full h-7 pl-7 pr-2 rounded bg-[var(--background)] border border-[var(--border)] text-[10px] font-bold uppercase tracking-wider focus:outline-none focus:ring-1 focus:ring-[var(--primary)]/50 placeholder:text-[var(--muted-foreground)]/50"
+                                            placeholder="Search entities..."
+                                            className="w-full h-7 pl-7 pr-2 rounded bg-[var(--background)] border border-[var(--border)] text-sm font-semibold focus:outline-none focus:ring-1 focus:ring-[var(--primary)]/50 placeholder:text-[var(--muted-foreground)]/50"
                                         />
                                     </div>
                                 </div>
@@ -2318,7 +2316,7 @@ runQuery();`;
 
                                             if (items.length === 0) return (
                                                 <div className="w-full py-8 text-center border border-dashed border-[var(--border)] rounded-xl opacity-40">
-                                                    <span className="text-[10px] font-bold uppercase tracking-wider">No matching entities found</span>
+                                                    <span className="text-sm font-semibold">No matching entities found</span>
                                                 </div>
                                             );
 
@@ -2332,7 +2330,7 @@ runQuery();`;
                                                             setQuery(`{ "collection": "${item}", "limit": 10 }`);
                                                         }
                                                     }}
-                                                    className="px-2 py-1 rounded bg-[var(--background)] border border-[var(--border)] text-[12px] font-mono hover:border-[var(--primary)] transition-colors flex items-center gap-2 group"
+                                                    className="px-2 py-1 rounded bg-[var(--background)] border border-[var(--border)] text-sm font-mono hover:border-[var(--primary)] transition-colors flex items-center gap-2 group"
                                                 >
                                                     <div className="flex items-center gap-2">
                                                         <span className={cn(
@@ -2341,8 +2339,8 @@ runQuery();`;
                                                         )} />
                                                         <span>{item}</span>
                                                         {schema.tableStats?.[item] !== undefined && (
-                                                            <span className="text-[10px] font-bold text-[var(--muted-foreground)]/50 uppercase tracking-wider">
-                                                                ({schema.tableStats[item].estimatedRows.toLocaleString()} ROWS)
+                                                            <span className="text-sm text-[var(--muted-foreground)]/50">
+                                                                ({schema.tableStats[item].estimatedRows.toLocaleString()} rows)
                                                             </span>
                                                         )}
                                                     </div>
@@ -2356,24 +2354,24 @@ runQuery();`;
 
                             {(schema.columns || schema.noSqlEntities) && (
                                 <div className="space-y-3 border-l border-[var(--border)] pl-4">
-                                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Structure Preview</span>
+                                    <span className="text-sm text-[var(--muted-foreground)]">Structure Preview</span>
                                     <div className="max-h-40 overflow-y-auto space-y-4 pr-2 custom-scrollbar">
                                         {schema.noSqlEntities?.map((entity) => (
-                                            <div key={entity.entity} className="space-y-1.5 p-2 rounded-xl border border-[var(--border)] bg-[var(--muted)]/5 group/table-item">
+                                            <div key={entity.entity} className="space-y-1.5 p-2 rounded-[20px] border border-[var(--border)] bg-[var(--muted)]/5 group/table-item">
                                                 <div className="flex items-center justify-between">
                                                     <div className="flex items-center gap-2">
                                                         <Database className="w-3 h-3 text-[var(--success)]" />
-                                                        <span className="text-[10px] font-bold uppercase tracking-wider">{entity.entity}</span>
+                                                        <span className="text-sm font-semibold">{entity.entity}</span>
                                                     </div>
                                                 </div>
                                                 <div className="flex flex-wrap gap-1.5 pl-5">
                                                     {entity.fields.map(field => (
                                                         <div key={field.name} className="flex flex-col gap-1 p-2 rounded bg-[var(--muted)]/20 border border-[var(--border)] group/col-item relative">
                                                             <div className="flex items-center gap-2">
-                                                                <span className="text-[12px] font-mono font-bold">{field.name}</span>
-                                                                <span className="text-[10px] font-bold uppercase text-[var(--muted-foreground)] opacity-60 px-1 rounded bg-[var(--background)]">{field.type}</span>
+                                                                <span className="text-sm font-mono font-semibold">{field.name}</span>
+                                                                <span className="text-sm text-[var(--muted-foreground)] opacity-60 px-1 rounded bg-[var(--background)]">{field.type}</span>
                                                                 {field.frequency < 1 && (
-                                                                    <span className="text-[10px] font-bold text-[var(--warning)] opacity-80" title="Optional field">
+                                                                    <span className="text-sm font-semibold text-[var(--warning)] opacity-80" title="Optional field">
                                                                         {Math.round(field.frequency * 100)}%
                                                                     </span>
                                                                 )}
@@ -2384,11 +2382,11 @@ runQuery();`;
                                             </div>
                                         ))}
                                         {schema.columns && Object.entries(schema.columns).map(([table, cols]) => (
-                                            <div key={table} className="space-y-1.5 p-2 rounded-xl border border-[var(--border)] bg-[var(--muted)]/5 group/table-item">
+                                            <div key={table} className="space-y-1.5 p-2 rounded-[20px] border border-[var(--border)] bg-[var(--muted)]/5 group/table-item">
                                                 <div className="flex items-center justify-between">
                                                     <div className="flex items-center gap-2">
                                                         <Table className="w-3 h-3 text-[var(--primary)]" />
-                                                        <span className="text-[10px] font-bold uppercase tracking-wider">{table}</span>
+                                                        <span className="text-sm font-semibold">{table}</span>
                                                     </div>
                                                     {isSavingDoc === `table_${table}` && (
                                                         <Loader2 className="w-2.5 h-2.5 animate-spin text-[var(--primary)]" />
@@ -2403,21 +2401,21 @@ runQuery();`;
                                                             saveSchemaDoc(table, 'table', desc);
                                                         }
                                                     }}
-                                                    placeholder="ADD TABLE DESCRIPTION..."
-                                                    className="w-full bg-transparent border-none text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] placeholder:text-[12px] placeholder:font-bold placeholder:uppercase placeholder:tracking-wider placeholder:text-[var(--muted-foreground)]/30 focus:outline-none focus:ring-0 p-0 h-4 pl-5"
+                                                    placeholder="Add table description..."
+                                                    className="w-full bg-transparent border-none text-sm text-[var(--muted-foreground)] placeholder:text-[var(--muted-foreground)]/30 focus:outline-none focus:ring-0 p-0 h-4 pl-5"
                                                 />
                                                 <div className="flex flex-wrap gap-1.5 pl-5">
                                                     {cols.map(c => (
                                                         <div key={c.name} className="flex flex-col gap-1 p-2 rounded bg-[var(--muted)]/20 border border-[var(--border)] group/col-item relative">
                                                             <div className="flex items-center justify-between gap-4">
                                                                 <div className="flex items-center gap-1">
-                                                                    <span className="text-[12px] font-mono font-bold">{c.name}</span>
-                                                                    {c.isPrimary && <span className="text-[10px] font-bold text-[var(--primary)] mr-0.5">PK</span>}
-                                                                    {c.isForeign && <span className="text-[10px] font-bold text-[var(--success)] mr-0.5">FK</span>}
+                                                                    <span className="text-sm font-mono font-semibold">{c.name}</span>
+                                                                    {c.isPrimary && <span className="text-sm font-semibold text-[var(--primary)] mr-0.5">PK</span>}
+                                                                    {c.isForeign && <span className="text-sm font-semibold text-[var(--success)] mr-0.5">FK</span>}
                                                                     {c.indices && c.indices.map(idx => (
-                                                                        <span key={idx} className="text-[10px] font-bold text-[var(--warning)] mr-0.5" title={idx}>IDX</span>
+                                                                        <span key={idx} className="text-sm font-semibold text-[var(--warning)] mr-0.5" title={idx}>Idx</span>
                                                                     ))}
-                                                                    <span className="text-[10px] font-bold uppercase text-[var(--muted-foreground)] opacity-60">{c.type}</span>
+                                                                    <span className="text-sm text-[var(--muted-foreground)] opacity-60">{c.type}</span>
                                                                 </div>
                                                                 <div className="flex items-center gap-1">
                                                                     {c.isForeign && c.referencesTable && (
@@ -2448,8 +2446,8 @@ runQuery();`;
                                                                             saveSchemaDoc(`${table}.${c.name}`, 'column', desc);
                                                                         }
                                                                     }}
-                                                                    placeholder="ADD COLUMN DESCRIPTION..."
-                                                                    className="w-full bg-transparent border-none text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] placeholder:text-[12px] placeholder:font-bold placeholder:uppercase placeholder:tracking-wider placeholder:text-[var(--muted-foreground)]/30 focus:outline-none focus:ring-0 p-0 h-4"
+                                                                    placeholder="Add column description..."
+                                                                    className="w-full bg-transparent border-none text-sm text-[var(--muted-foreground)] placeholder:text-[var(--muted-foreground)]/30 focus:outline-none focus:ring-0 p-0 h-4"
                                                                 />
                                                                 {isSavingDoc === `column_${table}.${c.name}` && (
                                                                     <Loader2 className="absolute right-0 top-0 w-2.5 h-2.5 animate-spin text-[var(--primary)]" />
@@ -2481,13 +2479,13 @@ runQuery();`;
                 {error && (
                     <div className="p-4 rounded-lg bg-[var(--error)]/10 border border-[var(--error)]/20 flex items-start gap-3 text-[var(--error)]">
                         <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                        <span className="text-[10px] font-bold uppercase tracking-wider">{error}</span>
+                        <span className="text-sm font-semibold">{error}</span>
                     </div>
                 )}
 
                 {results && (
                     <div className="space-y-3 animate-fade-in">
-                        <div className="p-3 border border-[var(--border)] rounded-xl bg-[var(--muted)]/5 flex items-center gap-3">
+                        <div className="p-3 border border-[var(--border)] rounded-[20px] bg-[var(--muted)]/5 flex items-center gap-3">
                             <Search className="w-4 h-4 text-[var(--muted-foreground)]" />
                             <Input
                                 value={filterQuery}
@@ -2495,8 +2493,8 @@ runQuery();`;
                                     setFilterQuery(e.target.value);
                                     setCurrentPage(1);
                                 }}
-                                placeholder="FILTER RESULTS LOCALLY..."
-                                className="h-8 border-none bg-transparent focus-visible:ring-0 text-[10px] font-bold uppercase tracking-wider placeholder:text-[12px] placeholder:font-bold placeholder:uppercase placeholder:tracking-wider"
+                                placeholder="Filter results locally..."
+                                className="h-8 border-none bg-transparent focus-visible:ring-0 text-sm font-semibold"
                             />
                             {filterQuery && (
                                 <Button
@@ -2513,7 +2511,7 @@ runQuery();`;
                         <div className="flex items-center justify-between">
                             <div className="flex items-center gap-4">
                                 {resultSets && resultSets.length > 1 && (
-                                    <div className="flex items-center gap-1 bg-[var(--muted)]/20 p-1 rounded-xl border border-[var(--border)] mr-2">
+                                    <div className="flex items-center gap-1 bg-[var(--muted)]/20 p-1 rounded-[20px] border border-[var(--border)] mr-2">
                                         {resultSets.map((_, idx) => (
                                             <Button
                                                 key={idx}
@@ -2526,30 +2524,30 @@ runQuery();`;
                                                     setCurrentPage(1);
                                                 }}
                                                 className={cn(
-                                                    "h-7 px-3 text-[10px] font-bold uppercase tracking-wider",
-                                                    activeResultSet === idx ? "bg-[var(--background)] shadow-sm text-[var(--primary)]" : "text-[var(--muted-foreground)]"
+                                                    "h-7 px-3 text-sm font-semibold",
+                                                    activeResultSet === idx ? "bg-[var(--background)] text-[var(--primary)]" : "text-[var(--muted-foreground)]"
                                                 )}
                                             >
-                                                SET {idx + 1}
+                                                Set {idx + 1}
                                             </Button>
                                         ))}
                                     </div>
                                 )}
                                 <div className="flex flex-col">
-                                    <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-[var(--success)]">
+                                    <div className="flex items-center gap-2 text-sm font-semibold text-[var(--success)]">
                                         <CheckCircle2 className="w-4 h-4" />
                                         Query Executed Successfully
                                     </div>
                                     <div className="flex items-center gap-3 mt-1">
-                                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">
+                                        <span className="text-sm text-[var(--muted-foreground)]">
                                             Total: <span className="text-[var(--foreground)]">{rowCount ?? results.length}</span>
                                         </span>
                                         {filterQuery && (
-                                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">
+                                            <span className="text-sm text-[var(--muted-foreground)]">
                                                 Filtered: <span className="text-[var(--success)]">{processedResults?.length}</span>
                                             </span>
                                         )}
-                                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">
+                                        <span className="text-sm text-[var(--muted-foreground)]">
                                             Time: <span className="text-[var(--primary)]">{executionTime}ms</span>
                                         </span>
                                     </div>
@@ -2561,7 +2559,7 @@ runQuery();`;
                                             variant="ghost"
                                             size="sm"
                                             onClick={copyResultsCSV}
-                                            className="h-5 px-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] hover:text-[var(--primary)]"
+                                            className="h-5 px-1.5 text-sm text-[var(--muted-foreground)] hover:text-[var(--primary)]"
                                             title="Copy Results as CSV"
                                         >
                                             {copiedResults === 'csv' ? <CheckCircle2 className="w-3 h-3 text-[var(--success)] mr-1" /> : <Copy className="w-3 h-3 mr-1" />}
@@ -2572,7 +2570,7 @@ runQuery();`;
                                             variant="ghost"
                                             size="sm"
                                             onClick={copyResultsJSON}
-                                            className="h-5 px-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] hover:text-[var(--primary)]"
+                                            className="h-5 px-1.5 text-sm text-[var(--muted-foreground)] hover:text-[var(--primary)]"
                                             title="Copy Results as JSON"
                                         >
                                             {copiedResults === 'json' ? <CheckCircle2 className="w-3 h-3 text-[var(--success)] mr-1" /> : <Copy className="w-3 h-3 mr-1" />}
@@ -2583,18 +2581,18 @@ runQuery();`;
                                             variant="ghost"
                                             size="sm"
                                             onClick={copyAsCode}
-                                            className="h-5 px-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] hover:text-[var(--primary)]"
+                                            className="h-5 px-1.5 text-sm text-[var(--muted-foreground)] hover:text-[var(--primary)]"
                                             title="Copy as Node.js Code"
                                         >
                                             {copiedResults === 'code' ? <CheckCircle2 className="w-3 h-3 text-[var(--success)] mr-1" /> : <FileCode className="w-3 h-3 mr-1" />}
-                                            CODE
+                                            Code
                                         </Button>
                                     </div>
                                     <Button
                                         variant="ghost"
                                         size="sm"
                                         onClick={downloadCSV}
-                                        className="h-6 px-2 text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] hover:text-[var(--primary)]"
+                                        className="h-6 px-2 text-sm text-[var(--muted-foreground)] hover:text-[var(--primary)]"
                                     >
                                         <Download className="w-3.5 h-3.5 mr-1.5" />
                                         CSV
@@ -2603,7 +2601,7 @@ runQuery();`;
                                         variant="ghost"
                                         size="sm"
                                         onClick={downloadJSON}
-                                        className="h-6 px-2 text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] hover:text-[var(--primary)]"
+                                        className="h-6 px-2 text-sm text-[var(--muted-foreground)] hover:text-[var(--primary)]"
                                     >
                                         <Terminal className="w-3.5 h-3.5 mr-1.5" />
                                         JSON
@@ -2613,7 +2611,7 @@ runQuery();`;
                                         size="sm"
                                         onClick={downloadPDF}
                                         disabled={isExportingPDF}
-                                        className="h-6 px-2 text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] hover:text-[var(--primary)]"
+                                        className="h-6 px-2 text-sm text-[var(--muted-foreground)] hover:text-[var(--primary)]"
                                     >
                                         {isExportingPDF ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : <FileCode className="w-3.5 h-3.5 mr-1.5" />}
                                         PDF
@@ -2622,19 +2620,19 @@ runQuery();`;
                                         variant="ghost"
                                         size="sm"
                                         onClick={clearResults}
-                                        className="h-6 px-2 text-[10px] font-bold uppercase tracking-wider text-[var(--error)] hover:bg-[var(--error)]/10"
+                                        className="h-6 px-2 text-sm font-semibold text-[var(--error)] hover:bg-[var(--error)]/10"
                                     >
                                         <X className="w-3.5 h-3.5 mr-1.5" />
                                         Clear
                                     </Button>
                                 </div>
                             </div>
-                            <div className="flex items-center gap-1 bg-[var(--muted)]/20 p-1 rounded-lg border border-[var(--border)]">
+                            <div className="flex items-center gap-1 bg-[var(--muted)]/20 p-1 rounded-[20px] border border-[var(--border)]">
                                 <Button
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => setViewMode('table')}
-                                    className={`h-7 px-3 text-[10px] font-bold uppercase tracking-wider ${viewMode === 'table' ? 'bg-[var(--background)] shadow-sm text-[var(--primary)]' : 'text-[var(--muted-foreground)]'}`}
+                                    className={`h-7 px-3 text-sm font-semibold ${viewMode === 'table'? 'bg-[var(--background)] text-[var(--primary)]': 'text-[var(--muted-foreground)]'}`}
                                 >
                                     <Table className="w-3.5 h-3.5 mr-1.5" />
                                     Table
@@ -2643,7 +2641,7 @@ runQuery();`;
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => setViewMode('json')}
-                                    className={`h-7 px-3 text-[10px] font-bold uppercase tracking-wider ${viewMode === 'json' ? 'bg-[var(--background)] shadow-sm text-[var(--primary)]' : 'text-[var(--muted-foreground)]'}`}
+                                    className={`h-7 px-3 text-sm font-semibold ${viewMode === 'json'? 'bg-[var(--background)] text-[var(--primary)]': 'text-[var(--muted-foreground)]'}`}
                                 >
                                     <Terminal className="w-3.5 h-3.5 mr-1.5" />
                                     JSON
@@ -2652,7 +2650,7 @@ runQuery();`;
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => setViewMode('chart')}
-                                    className={`h-7 px-3 text-[10px] font-bold uppercase tracking-wider ${viewMode === 'chart' ? 'bg-[var(--background)] shadow-sm text-[var(--primary)]' : 'text-[var(--muted-foreground)]'}`}
+                                    className={`h-7 px-3 text-sm font-semibold ${viewMode === 'chart'? 'bg-[var(--background)] text-[var(--primary)]': 'text-[var(--muted-foreground)]'}`}
                                 >
                                     <PieChartIcon className="w-3.5 h-3.5 mr-1.5" />
                                     Chart
@@ -2662,7 +2660,7 @@ runQuery();`;
                                         variant="ghost"
                                         size="sm"
                                         onClick={() => setViewMode('explain')}
-                                        className={`h-7 px-3 text-[10px] font-bold uppercase tracking-wider ${viewMode === 'explain' ? 'bg-[var(--background)] shadow-sm text-[var(--primary)]' : 'text-[var(--muted-foreground)]'}`}
+                                        className={`h-7 px-3 text-sm font-semibold ${viewMode === 'explain'? 'bg-[var(--background)] text-[var(--primary)]': 'text-[var(--muted-foreground)]'}`}
                                     >
                                         <Activity className="w-3.5 h-3.5 mr-1.5" />
                                         Explain
@@ -2674,14 +2672,14 @@ runQuery();`;
                             <div className="p-4 rounded-xl bg-[var(--error)]/5 border border-[var(--error)]/20 animate-in slide-in-from-top-2 mb-4">
                                 <div className="flex items-center gap-2 mb-2">
                                     <ShieldAlert className="w-4 h-4 text-[var(--error)]" />
-                                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--error)]">Performance Regression Detected (Plan Drift)</span>
+                                    <span className="text-sm font-semibold text-[var(--error)]">Performance Regression Detected (Plan Drift)</span>
                                 </div>
                                 <div className="flex items-center gap-3">
                                     <span className={cn(
-                                        "px-1.5 py-0.5 rounded text-[10px] font-bold uppercase",
+                                        "px-1.5 py-0.5 rounded text-sm font-semibold",
                                         planDrift.impact === 'high' ? "bg-[var(--error)] text-[var(--error-foreground)]" : "bg-[var(--warning)] text-[var(--warning-foreground)]"
-                                    )}>{planDrift.impact} IMPACT</span>
-                                    <p className="text-[13px] font-bold uppercase text-[var(--foreground)]">{planDrift.reason}</p>
+                                    )}>{planDrift.impact} Impact</span>
+                                    <p className="text-sm font-semibold text-[var(--foreground)]">{planDrift.reason}</p>
                                 </div>
                             </div>
                         )}
@@ -2691,10 +2689,10 @@ runQuery();`;
                                 <div className="flex items-center justify-between mb-3">
                                     <div className="flex items-center gap-2">
                                         <TrendingUp className="w-4 h-4 text-[var(--primary)]" />
-                                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--primary)]">Optimization Suggestions (Virtual DBA)</span>
+                                        <span className="text-sm font-semibold text-[var(--primary)]">Optimization Suggestions (Virtual DBA)</span>
                                     </div>
                                     <div className="flex items-center gap-2">
-                                        <span className="text-[10px] font-bold uppercase text-[var(--muted-foreground)]">Avg Impact Score:</span>
+                                        <span className="text-sm text-[var(--muted-foreground)]">Avg Impact Score:</span>
                                         <div className="flex items-center gap-0.5">
                                             {(() => {
                                                 const total = optimizationSuggestions.length;
@@ -2716,18 +2714,18 @@ runQuery();`;
                                 <div className="space-y-2">
                                     {optimizationSuggestions.sort((a, b) => b.score - a.score).map((s, i) => (
                                         <div key={i} className={cn(
-                                            "flex items-start gap-3 text-[10px] font-bold uppercase tracking-wider p-2 rounded border transition-all",
+                                            "flex items-start gap-3 text-sm font-semibold p-2 rounded border transition-all",
                                             s.severity === 'high' ? "bg-[var(--error)]/5 border-[var(--error)]/20 text-[var(--error)]" :
                                             s.severity === 'medium' ? "bg-[var(--warning)]/5 border-[var(--warning)]/20 text-[var(--warning)]" :
                                             "bg-[var(--primary)]/5 border-[var(--primary)]/20 text-[var(--muted-foreground)]"
                                         )}>
                                             <div className="flex flex-col items-center gap-1 shrink-0 mt-0.5">
                                                 <Info className="w-3.5 h-3.5" />
-                                                <span className="text-[10px] font-bold">{s.score}</span>
+                                                <span className="text-sm font-semibold">{s.score}</span>
                                             </div>
                                             <div className="space-y-1 flex-1">
                                                 <div className="flex items-center gap-2">
-                                                    <span className="px-1 py-0.5 rounded bg-current/10 text-[10px] font-bold">{s.severity.toUpperCase()}</span>
+                                                    <span className="px-1 py-0.5 rounded bg-current/10 text-sm font-semibold">{s.severity}</span>
                                                     <span className="opacity-90">{s.message}</span>
                                                 </div>
                                             </div>
@@ -2737,7 +2735,7 @@ runQuery();`;
                                                     size="sm"
                                                     onClick={() => applyIndex(s.action!.table, s.action!.column)}
                                                     disabled={isApplyingIndex === `${s.action.table}_${s.action.column || 'auto'}`}
-                                                    className="h-7 px-2 text-[10px] font-bold uppercase tracking-wider text-[var(--primary)] border border-[var(--primary)]/20 hover:bg-[var(--primary)]/10 shrink-0"
+                                                    className="h-7 px-2 text-sm font-semibold text-[var(--primary)] border border-[var(--primary)]/20 hover:bg-[var(--primary)]/10 shrink-0"
                                                 >
                                                     {isApplyingIndex === `${s.action.table}_${s.action.column || 'auto'}` ? (
                                                         <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
@@ -2766,7 +2764,7 @@ runQuery();`;
                                     {renderResultsTable()}
                                     {totalPages > 1 && (
                                         <div className="mt-4 flex items-center justify-between px-2">
-                                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">
+                                            <span className="text-sm text-[var(--muted-foreground)]">
                                                 Page {currentPage} of {totalPages}
                                             </span>
                                             <div className="flex items-center gap-2">
@@ -2775,7 +2773,7 @@ runQuery();`;
                                                     size="sm"
                                                     disabled={currentPage === 1}
                                                     onClick={() => setCurrentPage(prev => prev - 1)}
-                                                    className="h-7 px-2 text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]"
+                                                    className="h-7 px-2 text-sm text-[var(--muted-foreground)]"
                                                 >
                                                     <ChevronLeft className="w-4 h-4 mr-1" />
                                                     Previous
@@ -2785,7 +2783,7 @@ runQuery();`;
                                                     size="sm"
                                                     disabled={currentPage === totalPages}
                                                     onClick={() => setCurrentPage(prev => prev + 1)}
-                                                    className="h-7 px-2 text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]"
+                                                    className="h-7 px-2 text-sm text-[var(--muted-foreground)]"
                                                 >
                                                     Next
                                                     <ChevronRight className="w-4 h-4 ml-1" />
@@ -2795,8 +2793,8 @@ runQuery();`;
                                     )}
                                 </>
                             ) : (
-                                <div className="rounded-xl border border-[var(--border)] bg-[var(--muted)]/10 p-4">
-                                    <pre className="text-[12px] font-mono text-[var(--foreground)]">
+                                <div className="rounded-[20px] border border-[var(--border)] bg-[var(--muted)]/10 p-4">
+                                    <pre className="text-sm font-mono text-[var(--foreground)]">
                                         {JSON.stringify(results, null, 2)}
                                     </pre>
                                 </div>
@@ -2805,136 +2803,71 @@ runQuery();`;
                     </div>
                 )}
 
-                <div className="p-4 bg-[var(--info-bg)] border border-[var(--info)]/20 rounded-xl flex items-start gap-3">
+                <div className="p-4 bg-[var(--info-bg)] border border-[var(--info)]/20 rounded-[20px] flex items-start gap-3">
                     <Database className="w-4 h-4 text-[var(--info)] shrink-0 mt-0.5" />
-                    <p className="text-[13px] font-medium text-[var(--muted-foreground)] leading-relaxed">
-                        Data Lab uses a secure proxy to execute read-only commands against your connected infrastructure. Your credentials never leave our VPC.
+                    <p className="text-sm text-[var(--muted-foreground)] leading-relaxed">
+                        Queries run on the server and can only read. The password is never sent to your browser.
                     </p>
                 </div>
             </div>
 
-            {/* View Audit Query Modal */}
-            {viewingAuditQuery && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--background)]/80 backdrop-blur-sm p-4">
-                    <Card className="w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
-                        <div className="p-6 border-b border-[var(--border)] flex items-center justify-between">
-                            <div className="flex items-center gap-3">
-                                <div className="w-8 h-8 rounded-xl bg-[var(--primary)]/10 flex items-center justify-center">
-                                    <Terminal className="w-4 h-4 text-[var(--primary)]" />
-                                </div>
-                                <h3 className="text-[14px] font-bold">Audit Query Source</h3>
-                            </div>
-                            <Button variant="ghost" size="icon" onClick={() => setViewingAuditQuery(null)} className="h-8 w-8">
-                                <X className="w-4 h-4" />
-                            </Button>
-                        </div>
-                        <div className="p-6">
-                            <div className="p-4 bg-[var(--card)] border border-[var(--border)] rounded-xl font-mono text-[12px] font-bold max-h-96 overflow-y-auto custom-scrollbar">
-                                <pre className="whitespace-pre-wrap break-all text-[var(--foreground)]/80 leading-relaxed">
-                                    {viewingAuditQuery}
-                                </pre>
-                            </div>
-                        </div>
-                        <div className="p-6 bg-[var(--muted)]/5 border-t border-[var(--border)] flex justify-end gap-3">
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => {
-                                    navigator.clipboard.writeText(viewingAuditQuery || '');
-                                    toast.success('Query copied to clipboard');
-                                }}
-                                className="text-[10px] font-bold uppercase tracking-wider"
-                            >
-                                <Copy className="w-3.5 h-3.5 mr-2" />
-                                Copy Query
-                            </Button>
-                            <Button
-                                size="sm"
-                                onClick={() => {
-                                    setQuery(viewingAuditQuery || '');
-                                    setViewingAuditQuery(null);
-                                    setActiveTab('editor');
-                                }}
-                                className="text-[10px] font-bold uppercase tracking-wider bg-[var(--primary)]"
-                            >
-                                <Play className="w-3.5 h-3.5 mr-2" />
-                                Load in Editor
-                            </Button>
-                        </div>
-                    </Card>
-                </div>
-            )}
+            <Modal
+                isOpen={!!viewingAuditQuery}
+                onClose={() => setViewingAuditQuery(null)}
+                title="The full query"
+                size="lg"
+                footer={
+                    <>
+                        <Button
+                            variant="secondary"
+                            onClick={() => {
+                                navigator.clipboard.writeText(viewingAuditQuery || '');
+                                toast.success('Query copied');
+                            }}
+                        >
+                            Copy
+                        </Button>
+                        <Button
+                            onClick={() => {
+                                setQuery(viewingAuditQuery || '');
+                                setViewingAuditQuery(null);
+                                setActiveTab('editor');
+                            }}
+                        >
+                            Open in the editor
+                        </Button>
+                    </>
+                }
+            >
+                <pre className="max-h-96 overflow-y-auto whitespace-pre-wrap break-all rounded-2xl border border-[var(--border)] bg-[var(--background)] p-4 font-mono text-sm leading-relaxed">{viewingAuditQuery}</pre>
+            </Modal>
 
-            {/* Save Query Modal */}
-            {showSaveModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--background)]/80 backdrop-blur-sm p-4">
-                    <Card className="w-full max-w-md overflow-hidden animate-in fade-in zoom-in duration-200">
-                        <div className="p-6 border-b border-[var(--border)] flex items-center justify-between">
-                            <div className="flex items-center gap-3">
-                                <div className="w-8 h-8 rounded-xl bg-[var(--primary)]/10 flex items-center justify-center">
-                                    {isCloning ? <Copy className="w-4 h-4 text-[var(--primary)]" /> : <Save className="w-4 h-4 text-[var(--primary)]" />}
-                                </div>
-                                <h3 className="text-[14px] font-bold">{isCloning ? 'Clone Query' : 'Save Query'}</h3>
-                            </div>
-                            <Button variant="ghost" size="icon" onClick={() => {
-                                setShowSaveModal(false);
-                                setIsCloning(false);
-                                setNewQueryName('');
-                            }} className="h-8 w-8">
-                                <X className="w-4 h-4" />
-                            </Button>
-                        </div>
-                        <div className="p-6 space-y-4">
-                            <div className="space-y-2">
-                                <Label className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Query Name</Label>
-                                <Input
-                                    value={newQueryName}
-                                    onChange={(e) => setNewQueryName(e.target.value)}
-                                    placeholder="E.G. ACTIVE USERS"
-                                    className="placeholder:text-[12px] font-bold"
-                                    autoFocus
-                                />
-                            </div>
-                            <div className="flex items-center justify-between p-3 border border-[var(--border)] rounded-xl bg-[var(--muted)]/5">
-                                <div className="space-y-0.5">
-                                    <Label className="text-[10px] font-bold uppercase tracking-wider">Share with Team</Label>
-                                    <p className="text-[13px] font-medium text-[var(--muted-foreground)]/60">Allow other team members to use this query</p>
-                                </div>
-                                <input
-                                    type="checkbox"
-                                    checked={isQueryPublic}
-                                    onChange={(e) => setIsQueryPublic(e.target.checked)}
-                                    className="w-4 h-4 rounded border-[var(--border)] text-[var(--primary)] focus:ring-[var(--primary)]"
-                                />
-                            </div>
-                            <div className="space-y-2">
-                                <Label className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">SQL/JSON Code</Label>
-                                <pre className="p-3 bg-[var(--muted)]/20 rounded-xl text-[12px] font-mono line-clamp-4 text-[var(--muted-foreground)]">
-                                    {query}
-                                </pre>
-                            </div>
-                        </div>
-                        <div className="p-6 bg-[var(--muted)]/5 border-t border-[var(--border)] flex justify-end gap-3">
-                            <Button variant="ghost" size="sm" onClick={() => {
-                                setShowSaveModal(false);
-                                setIsCloning(false);
-                                setNewQueryName('');
-                            }} className="text-[10px] font-bold uppercase tracking-wider">
-                                Cancel
-                            </Button>
-                            <Button
-                                size="sm"
-                                onClick={saveQuery}
-                                disabled={isSavingQuery || !newQueryName.trim()}
-                                className="text-[10px] font-bold uppercase tracking-wider bg-[var(--primary)]"
-                            >
-                                {isSavingQuery ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-2" /> : (isCloning ? <Copy className="w-3.5 h-3.5 mr-2" /> : <Save className="w-3.5 h-3.5 mr-2" />)}
-                                {isCloning ? 'Clone Query' : 'Save Query'}
-                            </Button>
-                        </div>
-                    </Card>
+            <Modal
+                isOpen={showSaveModal}
+                onClose={closeSaveModal}
+                title={isCloning ? 'Copy this query' : 'Save this query'}
+                footer={
+                    <>
+                        <Button variant="secondary" onClick={closeSaveModal}>Cancel</Button>
+                        <Button onClick={saveQuery} loading={isSavingQuery} disabled={!newQueryName.trim()}>{isCloning ? 'Save the copy' : 'Save'}</Button>
+                    </>
+                }
+            >
+                <div className="grid gap-5">
+                    <div className="grid gap-2">
+                        <Label htmlFor="query-name">Name</Label>
+                        <Input id="query-name" data-autofocus value={newQueryName} onChange={(e) => setNewQueryName(e.target.value)} placeholder="Active users" />
+                    </div>
+                    <label className="flex items-center justify-between gap-4">
+                        <span>
+                            <span className="block font-semibold">Share with the team</span>
+                            <span className="block text-sm text-[var(--muted-foreground)]">Everybody in the team can run it.</span>
+                        </span>
+                        <input type="checkbox" checked={isQueryPublic} onChange={(e) => setIsQueryPublic(e.target.checked)} className="h-5 w-5 accent-[var(--primary)]" />
+                    </label>
+                    <pre className="line-clamp-4 whitespace-pre-wrap rounded-2xl border border-[var(--border)] bg-[var(--background)] p-4 font-mono text-sm text-[var(--muted-foreground)]">{query}</pre>
                 </div>
-            )}
+            </Modal>
         </Card>
     );
 }
@@ -2978,7 +2911,7 @@ function DashboardWidget({ widget, projectId }: { widget: { id: string, name: st
         return (
             <div className="h-full flex flex-col items-center justify-center space-y-3">
                 <Loader2 className="w-6 h-6 animate-spin text-[var(--primary)]" />
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Executing Query...</span>
+                <span className="text-sm text-[var(--muted-foreground)]">Executing Query...</span>
             </div>
         );
     }
@@ -2987,7 +2920,7 @@ function DashboardWidget({ widget, projectId }: { widget: { id: string, name: st
         return (
             <div className="h-full flex flex-col items-center justify-center space-y-3 text-[var(--error)]">
                 <AlertCircle className="w-6 h-6" />
-                <span className="text-[10px] font-bold uppercase tracking-wider">{error}</span>
+                <span className="text-sm font-semibold">{error}</span>
             </div>
         );
     }
@@ -2996,7 +2929,7 @@ function DashboardWidget({ widget, projectId }: { widget: { id: string, name: st
         return (
             <div className="h-full flex flex-col items-center justify-center space-y-3 text-[var(--muted-foreground)]">
                 <Search className="w-6 h-6 opacity-20" />
-                <span className="text-[10px] font-bold uppercase tracking-wider">No results found</span>
+                <span className="text-sm font-semibold">No results found</span>
             </div>
         );
     }
@@ -3029,9 +2962,8 @@ function DashboardWidget({ widget, projectId }: { widget: { id: string, name: st
                                     backgroundColor: 'var(--popover)',
                                     borderColor: 'var(--border)',
                                     borderRadius: '8px',
-                                    fontSize: '10px',
-                                    fontWeight: 'bold',
-                                    textTransform: 'uppercase'
+                                    fontSize: '13px',
+                                    fontWeight: 500
                                 }}
                             />
                         </PieChart>
@@ -3043,7 +2975,7 @@ function DashboardWidget({ widget, projectId }: { widget: { id: string, name: st
                                 fontSize={10}
                                 tickLine={false}
                                 axisLine={false}
-                                tickFormatter={(val: unknown) => String(val).toUpperCase()}
+                                tickFormatter={(val: unknown) => String(val)}
                             />
                             <YAxis
                                 stroke="var(--muted-foreground)"
@@ -3056,9 +2988,8 @@ function DashboardWidget({ widget, projectId }: { widget: { id: string, name: st
                                     backgroundColor: 'var(--popover)',
                                     borderColor: 'var(--border)',
                                     borderRadius: '8px',
-                                    fontSize: '10px',
-                                    fontWeight: 'bold',
-                                    textTransform: 'uppercase'
+                                    fontSize: '13px',
+                                    fontWeight: 500
                                 }}
                             />
                             <DataComponent
@@ -3079,12 +3010,12 @@ function DashboardWidget({ widget, projectId }: { widget: { id: string, name: st
 
     const columns = Object.keys(results[0]).slice(0, 5); // Limit columns for dashboard view
     return (
-        <div className="overflow-x-auto rounded-lg border border-[var(--border)] h-full">
+        <div className="overflow-x-auto rounded-[20px] border border-[var(--border)] h-full">
             <table className="w-full text-left border-collapse">
                 <thead>
                     <tr className="bg-[var(--muted)]/20 border-b border-[var(--border)]">
                         {columns.map(col => (
-                            <th key={col} className="p-2 text-[11px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">
+                            <th key={col} className="p-2 text-sm text-[var(--muted-foreground)]">
                                 {col}
                             </th>
                         ))}
@@ -3094,7 +3025,7 @@ function DashboardWidget({ widget, projectId }: { widget: { id: string, name: st
                     {results.slice(0, 5).map((row, i) => (
                         <tr key={i} className="border-b border-[var(--border)] last:border-0">
                             {columns.map(col => (
-                                <td key={col} className="p-2 text-[13px] font-mono truncate max-w-[120px]">
+                                <td key={col} className="p-2 text-sm font-mono truncate max-w-[120px]">
                                     {typeof row[col] === 'object' ? '{...}' : String(row[col])}
                                 </td>
                             ))}
@@ -3104,8 +3035,8 @@ function DashboardWidget({ widget, projectId }: { widget: { id: string, name: st
             </table>
             {results.length > 5 && (
                 <div className="p-2 text-center border-t border-[var(--border)]">
-                    <span className="text-[10px] font-bold uppercase text-[var(--muted-foreground)]/60">
-                        + {results.length - 5} MORE ROWS
+                    <span className="text-sm text-[var(--muted-foreground)]/60">
+                        + {results.length - 5} more rows
                     </span>
                 </div>
             )}

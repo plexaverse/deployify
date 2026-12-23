@@ -2,19 +2,12 @@
 
 import { useState } from 'react';
 import { toast } from 'sonner';
-import {
-    Download,
-    Upload,
-    Database,
-    AlertCircle,
-    Loader2,
-    X
-} from 'lucide-react';
+import { AlertCircle, Database } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Portal } from '@/components/ui/portal';
-import { cn } from '@/lib/utils';
+import { Modal } from '@/components/ui/modal';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import type { StorageConfig } from '@/types';
 
 interface DataPortabilityModalProps {
@@ -76,182 +69,116 @@ export function DataPortabilityModal({ isOpen, onClose, storage, projectId }: Da
         }
     };
 
-    if (!isOpen || !storage) return null;
+    if (!storage) return null;
 
     return (
-        <Portal>
-            <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 backdrop-blur-sm p-4 animate-fade-in">
-                <div className="bg-[var(--card)] border border-[var(--border)] w-full max-w-[500px] rounded-xl shadow-2xl flex flex-col overflow-hidden animate-fade-in">
-                    {/* Header */}
-                    <div className="flex items-center justify-between p-6 border-b border-[var(--border)] bg-[var(--background)] shrink-0">
-                        <div className="flex items-center gap-4">
-                            <div className="w-10 h-10 rounded-xl bg-[var(--primary)]/10 flex items-center justify-center shrink-0">
-                                {mode === 'export' ? <Download className="w-5 h-5 text-[var(--primary)]" /> : <Upload className="w-5 h-5 text-[var(--primary)]" />}
-                            </div>
-                            <div className="space-y-0.5">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">
-                                    Managed Portability
-                                </span>
-                                <h3 className="text-[14px] font-bold tracking-tight text-[var(--foreground)] uppercase">
-                                    {mode === 'export' ? 'Export Database' : 'Import Data'}
-                                </h3>
-                            </div>
-                        </div>
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={onClose}
-                            disabled={isSubmitting}
-                            className="h-8 w-8 rounded-full"
-                        >
-                            <X className="w-5 h-5" />
-                        </Button>
-                    </div>
-
-                    <div className="p-6 overflow-y-auto">
-                        <div className="flex gap-1 bg-[var(--muted)]/20 p-1 rounded-xl border border-[var(--border)] mb-6">
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setMode('export')}
-                                className={cn(
-                                    "flex-1 h-8 text-[10px] font-bold uppercase tracking-wider",
-                                    mode === 'export' ? "bg-[var(--background)] shadow-sm text-[var(--primary)]" : "text-[var(--muted-foreground)]"
-                                )}
-                            >
-                                <Download className="w-3.5 h-3.5 mr-1.5" />
-                                Export
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setMode('import')}
-                                className={cn(
-                                    "flex-1 h-8 text-[10px] font-bold uppercase tracking-wider",
-                                    mode === 'import' ? "bg-[var(--background)] shadow-sm text-[var(--primary)]" : "text-[var(--muted-foreground)]"
-                                )}
-                            >
-                                <Upload className="w-3.5 h-3.5 mr-1.5" />
-                                Import
-                            </Button>
-                        </div>
-
+        <Modal
+            isOpen={isOpen}
+            onClose={onClose}
+            busy={isSubmitting}
+            size="md"
+            title="Import and export"
+            lead={mode === 'export' ? `Copy the data in ${storage.name} to Cloud Storage.` : `Load a file from Cloud Storage into ${storage.name}.`}
+            footer={
+                <>
+                    <Button variant="secondary" onClick={onClose} disabled={isSubmitting}>Cancel</Button>
+                    <Button onClick={handleAction} loading={isSubmitting} disabled={!storageUri}>{mode === 'export' ? 'Start the export' : 'Start the import'}</Button>
+                </>
+            }
+        >
+            <SegmentedControl
+                className="mb-6"
+                options={[{ value: 'export', label: 'Export' }, { value: 'import', label: 'Import' }]}
+                value={mode}
+                onChange={(value) => setMode(value as 'import' | 'export')}
+            />
                         <div className="space-y-6">
                             <div className="space-y-2">
-                                <Label className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">
-                                    {storage.type === 'firestore' ? 'GCS URI Prefix' : 'GCS Storage URI'}
+                                <Label >
+                                    {storage.type === 'firestore' ? 'Folder in Cloud Storage' : 'File in Cloud Storage'}
                                 </Label>
                                 <Input
                                     value={storageUri}
                                     onChange={(e) => setStorageUri(e.target.value)}
-                                    placeholder={storage.type === 'firestore' ? "GS://BUCKET-NAME/PREFIX" : storage.type === 'memorystore-redis' ? "GS://BUCKET-NAME/PATH/TO/DUMP.RDB" : "GS://BUCKET-NAME/PATH/TO/DUMP.SQL"}
-                                    className="font-mono text-[12px] placeholder:text-[12px] placeholder:font-bold placeholder:uppercase"
+                                    placeholder={storage.type === 'firestore' ? "gs://bucket-name/prefix" : storage.type === 'memorystore-redis' ? "gs://bucket-name/path/to/dump.rdb" : "gs://bucket-name/path/to/dump.sql"}
+                                    className="font-mono text-sm"
                                 />
-                                <p className="text-[13px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] flex items-center gap-1.5">
+                                <p className="text-sm text-[var(--muted-foreground)] flex items-center gap-1.5">
                                     <AlertCircle className="w-3.5 h-3.5" />
-                                    Must be a Cloud Storage URI starting with <code className="text-[var(--primary)]">gs://</code>
+                                    The address starts with <code className="text-[var(--primary)]">gs://</code>
                                 </p>
                             </div>
 
                             {storage.type === 'firestore' ? (
                                 <div className="space-y-2">
-                                    <Label className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Collections to {mode === 'import' ? 'Import' : 'Export'} (CSV)</Label>
+                                    <Label className="text-sm text-[var(--muted-foreground)]">Collections, separated by commas</Label>
                                     <Input
                                         value={collections}
                                         onChange={(e) => setCollections(e.target.value)}
-                                        placeholder="USERS, POSTS"
-                                        className="font-mono text-[12px] font-bold uppercase"
+                                        placeholder="users, posts"
+                                        className="font-mono text-sm font-semibold"
                                     />
-                                    <p className="text-[13px] font-medium text-[var(--muted-foreground)]/60">
-                                        LEAVE BLANK TO {mode === 'import' ? 'IMPORT' : 'EXPORT'} ALL COLLECTIONS.
+                                    <p className="text-sm text-[var(--muted-foreground)]/60">
+                                        Leave empty for all of them.
                                     </p>
                                 </div>
                             ) : (
                                 mode === 'import' ? (
                                     <div className="grid grid-cols-2 gap-4">
                                         <div className="space-y-2">
-                                            <Label className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Target Database</Label>
+                                            <Label className="text-sm text-[var(--muted-foreground)]">Database</Label>
                                             <Input
                                                 value={database}
                                                 onChange={(e) => setDatabase(e.target.value)}
-                                                placeholder="POSTGRES"
-                                                className="font-mono text-[12px] font-bold uppercase"
+                                                placeholder="postgres"
+                                                className="font-mono text-sm font-semibold"
                                             />
                                         </div>
                                         <div className="space-y-2">
-                                            <Label className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Import User</Label>
+                                            <Label className="text-sm text-[var(--muted-foreground)]">Database user</Label>
                                             <Input
                                                 value={importUser}
                                                 onChange={(e) => setImportUser(e.target.value)}
-                                                placeholder={storage.type.includes('postgres') ? 'POSTGRES' : 'ROOT'}
-                                                className="font-mono text-[12px] font-bold uppercase"
+                                                placeholder={storage.type.includes('postgres') ? 'postgres' : 'root'}
+                                                className="font-mono text-sm font-semibold"
                                             />
                                         </div>
                                     </div>
                                 ) : (
                                     <div className="space-y-2">
-                                        <Label className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Databases to Export (CSV)</Label>
+                                        <Label className="text-sm text-[var(--muted-foreground)]">Databases, separated by commas</Label>
                                         <Input
                                             value={exportDatabases}
                                             onChange={(e) => setExportDatabases(e.target.value)}
-                                            placeholder="DB1, DB2"
-                                            className="font-mono text-[12px] font-bold uppercase"
+                                            placeholder="shop, orders"
+                                            className="font-mono text-sm font-semibold"
                                         />
-                                        <p className="text-[13px] font-medium text-[var(--muted-foreground)]/60">
-                                            LEAVE BLANK TO EXPORT ALL DATABASES.
+                                        <p className="text-sm text-[var(--muted-foreground)]/60">
+                                            Leave empty for all of them.
                                         </p>
                                     </div>
                                 )
                             )}
 
                             {storage.type === 'memorystore-redis' && (
-                                <div className="p-3 bg-[var(--warning)]/10 border border-[var(--warning)]/20 rounded-xl flex items-start gap-3">
+                                <div className="p-3 bg-[var(--warning)]/10 border border-[var(--warning)]/20 rounded-[20px] flex items-start gap-3">
                                     <AlertCircle className="w-4 h-4 text-[var(--warning)] shrink-0 mt-0.5" />
-                                    <p className="text-[13px] font-medium text-[var(--warning)] leading-relaxed">
-                                        REDIS {mode === 'import' ? 'IMPORT' : 'EXPORT'} WILL MOMENTARILY DISABLE THE INSTANCE WHILE PROCESSING THE RDB FILE.
+                                    <p className="text-sm font-medium text-[var(--warning)] leading-relaxed">
+                                        Redis {mode === 'import' ? 'import' : 'export'} takes the database offline while the file is processed.
                                     </p>
                                 </div>
                             )}
 
-                            <div className="p-4 bg-[var(--info-bg)] border border-[var(--info)]/20 rounded-xl flex items-start gap-3">
+                            <div className="p-4 bg-[var(--info-bg)] border border-[var(--info)]/20 rounded-[20px] flex items-start gap-3">
                                 <Database className="w-4 h-4 text-[var(--info)] shrink-0 mt-0.5" />
                                 <div className="space-y-1">
-                                    <p className="text-[13px] font-bold uppercase tracking-wider text-[var(--info)]">Permissions Required</p>
-                                    <p className="text-[13px] font-medium text-[var(--muted-foreground)] leading-relaxed">
-                                        THE {storage.type === 'firestore' ? 'SERVICE ACCOUNT' : storage.type === 'memorystore-redis' ? 'REDIS SERVICE AGENT' : 'CLOUD SQL SERVICE ACCOUNT'} MUST HAVE <code className="text-[var(--primary)]">ROLES/STORAGEMANAGER.OBJECTADMIN</code> PERMISSION ON THE TARGET BUCKET.
+                                    <p className="text-sm font-semibold text-[var(--info)]">Give Google Cloud access first</p>
+                                    <p className="text-sm text-[var(--muted-foreground)] leading-relaxed">
+                                        The {storage.type === 'firestore' ? 'service account' : storage.type === 'memorystore-redis' ? 'Redis service agent' : 'Cloud SQL service account'} needs the <code className="text-[var(--primary)]">roles/storage.objectAdmin</code> role on the bucket.
                                     </p>
                                 </div>
                             </div>
                         </div>
-                    </div>
-
-                    {/* Footer */}
-                    <div className="p-4 border-t border-[var(--border)] bg-[var(--background)] flex justify-between items-center gap-4 shrink-0">
-                        <Button
-                            variant="ghost"
-                            onClick={onClose}
-                            disabled={isSubmitting}
-                            className="text-[10px] font-bold uppercase tracking-wider"
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            onClick={handleAction}
-                            disabled={isSubmitting || !storageUri}
-                            className="bg-[var(--primary)] text-[var(--primary-foreground)] text-[10px] font-bold uppercase tracking-wider h-10 px-6"
-                        >
-                            {isSubmitting ? (
-                                <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                            ) : mode === 'export' ? (
-                                <Download className="w-4 h-4 mr-2" />
-                            ) : (
-                                <Upload className="w-4 h-4 mr-2" />
-                            )}
-                            {mode === 'export' ? 'Start Export' : 'Start Import'}
-                        </Button>
-                    </div>
-                </div>
-            </div>
-        </Portal>
+        </Modal>
     );
 }

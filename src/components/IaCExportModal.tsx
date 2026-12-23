@@ -80,8 +80,8 @@ export function IaCExportModal({ isOpen, onClose, storage, projectId }: IaCExpor
     };
 
     const formats: { value: ExportFormat; label: string; icon: LucideIcon }[] = [
-        { value: 'terraform', label: 'TERRAFORM', icon: Settings },
-        { value: 'kubernetes', label: 'K8S SECRET', icon: Layout },
+        { value: 'terraform', label: 'Terraform', icon: Settings },
+        { value: 'kubernetes', label: 'K8s secret', icon: Layout },
         { value: 'env', label: '.ENV', icon: Terminal },
         { value: 'yaml', label: 'YAML', icon: FileCode },
         { value: 'json', label: 'JSON', icon: FileJson },
@@ -89,33 +89,32 @@ export function IaCExportModal({ isOpen, onClose, storage, projectId }: IaCExpor
 
     return (
         <ConfirmationModal
+            size="lg"
             isOpen={isOpen}
             onClose={onClose}
-            title="Infrastructure as Code Export"
-            headerLabel="IaC Portability"
-            icon={<FileCode className="w-5 h-5 text-[var(--primary)]" />}
+            title="Export as code"
             description={
                 <div className="space-y-6">
-                    <p className="text-[13px] font-bold">
+                    <p className="text-sm font-semibold">
                         Export the configuration for <strong>{storage?.name}</strong> in various standard IaC formats for use in external automation or local development.
                     </p>
 
                     <div className="space-y-3">
-                        <label className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Select Format</label>
+                        <label className="text-sm text-[var(--muted-foreground)]">Format</label>
                         <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
                             {formats.map((f) => (
                                 <button
                                     key={f.value}
                                     onClick={() => setFormat(f.value)}
                                     className={cn(
-                                        "flex flex-col items-center justify-center p-2 rounded-xl border transition-all gap-1.5",
+                                        "flex flex-col items-center justify-center p-2 rounded-[20px] border transition-all gap-1.5",
                                         format === f.value
                                             ? "bg-[var(--primary)]/10 border-[var(--primary)] text-[var(--primary)]"
                                             : "bg-[var(--card)] border-[var(--border)] text-[var(--muted-foreground)] hover:border-[var(--primary)]/50"
                                     )}
                                 >
                                     <f.icon className="w-4 h-4" />
-                                    <span className="text-[10px] font-bold uppercase">{f.label}</span>
+                                    <span className="text-sm font-semibold">{f.label}</span>
                                 </button>
                             ))}
                         </div>
@@ -141,11 +140,11 @@ export function IaCExportModal({ isOpen, onClose, storage, projectId }: IaCExpor
                             </Button>
                         </div>
 
-                        <div className="p-4 bg-[var(--muted)]/20 border border-[var(--border)] rounded-xl font-mono text-[12px] font-bold min-h-[160px] max-h-[300px] overflow-auto custom-scrollbar">
+                        <div className="p-4 bg-[var(--muted)]/20 border border-[var(--border)] rounded-[20px] font-mono text-sm font-semibold min-h-[160px] max-h-[300px] overflow-auto custom-scrollbar">
                             {isLoading ? (
                                 <div className="h-32 flex flex-col items-center justify-center gap-3">
                                     <Loader2 className="w-6 h-6 animate-spin text-[var(--primary)]" />
-                                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Generating config...</span>
+                                    <span className="text-sm text-[var(--muted-foreground)]">Loading</span>
                                 </div>
                             ) : (
                                 <pre className="text-[var(--foreground)]/80 leading-relaxed whitespace-pre-wrap break-all">
@@ -155,10 +154,10 @@ export function IaCExportModal({ isOpen, onClose, storage, projectId }: IaCExpor
                         </div>
                     </div>
 
-                    <div className="p-3 bg-[var(--info)]/5 border border-[var(--info)]/20 rounded-xl flex items-start gap-2">
+                    <div className="p-3 bg-[var(--info)]/5 border border-[var(--info)]/20 rounded-[20px] flex items-start gap-2">
                         <Terminal className="w-3.5 h-3.5 text-[var(--info)] shrink-0 mt-0.5" />
-                        <p className="text-[13px] font-medium text-[var(--muted-foreground)] leading-relaxed">
-                            NOTE: EXPORTED CONFIGURATIONS INCLUDE SENSITIVE CONNECTION STRINGS. HANDLE WITH CARE AND STORE SECURELY.
+                        <p className="text-sm text-[var(--muted-foreground)] leading-relaxed">
+                            The file can hold passwords. Keep it out of your repository.
                         </p>
                     </div>
                 </div>

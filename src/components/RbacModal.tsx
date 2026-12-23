@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
-import { ShieldCheck, Plus, Trash2, Lock, Loader2, AlertCircle } from 'lucide-react';
+import { ShieldCheck, Plus, Trash2, Loader2, AlertCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -120,36 +120,35 @@ export function RbacModal({ isOpen, onClose, storage, projectId }: RbacModalProp
 
     return (
         <ConfirmationModal
+            size="lg"
             isOpen={isOpen}
             onClose={onClose}
             onConfirm={handleSave}
-            title="Database RBAC & Data Masking"
-            headerLabel="Security Governance"
-            icon={<Lock className="w-5 h-5 text-[var(--primary)]" />}
+            title="Access rules"
             description={
                 <div className="space-y-6">
-                    <div className="flex items-center justify-between p-4 border border-[var(--border)] rounded-xl bg-[var(--muted)]/5">
+                    <div className="flex items-center justify-between p-4 border border-[var(--border)] rounded-[20px] bg-[var(--muted)]/5">
                         <div className="space-y-0.5">
-                            <Label htmlFor="rbac-toggle" className="text-[10px] font-bold cursor-pointer">Enable RBAC Enforcement</Label>
-                            <p className="text-[13px] font-medium text-[var(--muted-foreground)]">Apply masking and filtering rules to Data Lab queries</p>
+                            <Label htmlFor="rbac-toggle" className="text-sm font-semibold cursor-pointer">Use access rules</Label>
+                            <p className="text-sm text-[var(--muted-foreground)]">They apply to every query in Data Lab</p>
                         </div>
                         <input
                             id="rbac-toggle"
                             type="checkbox"
                             checked={settings.enabled}
                             onChange={(e) => setRbacSettings(prev => ({ ...prev, enabled: e.target.checked }))}
-                            className="w-4 h-4 rounded border-[var(--border)] text-[var(--primary)] focus:ring-[var(--primary)] cursor-pointer"
+                            className="h-5 w-5 shrink-0 cursor-pointer accent-[var(--primary)]"
                         />
                     </div>
 
                     <div className={cn("space-y-4", !settings.enabled && "opacity-40 pointer-events-none")}>
                         <div className="flex items-center justify-between ml-1">
-                            <Label className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Access Control Rules</Label>
+                            <Label className="text-sm text-[var(--muted-foreground)]">Rules</Label>
                             <Button
                                 variant="ghost"
                                 size="sm"
                                 onClick={addRule}
-                                className="h-6 px-2 text-[10px] font-bold uppercase text-[var(--primary)]"
+                                className="h-6 px-2 text-sm font-semibold text-[var(--primary)]"
                             >
                                 <Plus className="w-3.5 h-3.5 mr-1" />
                                 Add Rule
@@ -159,33 +158,33 @@ export function RbacModal({ isOpen, onClose, storage, projectId }: RbacModalProp
                         {isLoading ? (
                             <div className="py-20 flex flex-col items-center justify-center gap-2">
                                 <Loader2 className="w-8 h-8 animate-spin text-[var(--primary)]" />
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Loading policies...</span>
+                                <span className="text-sm text-[var(--muted-foreground)]">Loading rules</span>
                             </div>
                         ) : settings.rules.length === 0 ? (
                             <div className="py-12 text-center border border-dashed border-[var(--border)] rounded-2xl bg-[var(--muted)]/5">
                                 <ShieldCheck className="w-8 h-8 text-[var(--muted-foreground)]/30 mx-auto mb-3" />
-                                <p className="text-[13px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">No RBAC rules defined</p>
+                                <p className="text-sm text-[var(--muted-foreground)]">No rules yet</p>
                             </div>
                         ) : (
                             <div className="max-h-96 overflow-y-auto space-y-3 pr-1 custom-scrollbar">
                                 {settings.rules.map((rule) => (
-                                    <div key={rule.id} className="p-4 border border-[var(--border)] rounded-xl bg-[var(--background)] space-y-4 group">
+                                    <div key={rule.id} className="p-4 border border-[var(--border)] rounded-[20px] bg-[var(--background)] space-y-4 group">
                                         <div className="flex items-center justify-between">
                                             <div className="flex items-center gap-2">
                                                 <NativeSelect
                                                     value={rule.type}
                                                     onChange={(e) => updateRule(rule.id, { type: e.target.value as 'COLUMN_MASK' | 'ROW_FILTER' })}
-                                                    className="h-7 text-[10px] font-bold uppercase w-32"
+                                                    className="h-7 text-sm font-semibold w-32"
                                                 >
-                                                    <option value="COLUMN_MASK">COLUMN MASK</option>
-                                                    <option value="ROW_FILTER">ROW FILTER</option>
+                                                    <option value="COLUMN_MASK">Hide a field</option>
+                                                    <option value="ROW_FILTER">Filter rows</option>
                                                 </NativeSelect>
-                                                <span className="text-[10px] font-bold text-[var(--muted-foreground)] uppercase">On</span>
+                                                <span className="text-sm text-[var(--muted-foreground)]">On</span>
                                                 <Input
                                                     value={rule.entity}
                                                     onChange={(e) => updateRule(rule.id, { entity: e.target.value })}
-                                                    placeholder="TABLE/COLLECTION"
-                                                    className="h-7 text-[10px] font-bold uppercase w-32"
+                                                    placeholder="Table or collection"
+                                                    className="h-7 text-sm font-semibold w-32"
                                                 />
                                             </div>
                                             <Button
@@ -201,46 +200,46 @@ export function RbacModal({ isOpen, onClose, storage, projectId }: RbacModalProp
                                         <div className="grid grid-cols-2 gap-4">
                                             {rule.type === 'COLUMN_MASK' ? (
                                                 <div className="space-y-2">
-                                                    <Label className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Field to Mask</Label>
+                                                    <Label className="text-sm text-[var(--muted-foreground)]">Field to hide</Label>
                                                     <div className="flex gap-2">
                                                         <Input
                                                             value={rule.field || ''}
                                                             onChange={(e) => updateRule(rule.id, { field: e.target.value })}
-                                                            placeholder="FIELD NAME"
-                                                            className="h-8 text-[10px] font-bold uppercase"
+                                                            placeholder="Field name"
+                                                            className="h-8 text-sm font-semibold"
                                                         />
                                                         <NativeSelect
                                                             value={rule.maskingType}
                                                             onChange={(e) => updateRule(rule.id, { maskingType: e.target.value as 'FULL' | 'PARTIAL' | 'HASH' })}
-                                                            className="h-8 text-[10px] font-bold uppercase"
+                                                            className="h-8 text-sm font-semibold"
                                                         >
-                                                            <option value="FULL">FULL</option>
-                                                            <option value="PARTIAL">PARTIAL</option>
-                                                            <option value="HASH">HASH</option>
+                                                            <option value="FULL">All of it</option>
+                                                            <option value="PARTIAL">Part of it</option>
+                                                            <option value="HASH">As a code</option>
                                                         </NativeSelect>
                                                     </div>
                                                 </div>
                                             ) : (
                                                 <div className="space-y-2">
-                                                    <Label className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Filter Condition</Label>
+                                                    <Label className="text-sm text-[var(--muted-foreground)]">Only show rows where</Label>
                                                     <Input
                                                         value={rule.filterCondition || ''}
                                                         onChange={(e) => updateRule(rule.id, { filterCondition: e.target.value })}
-                                                        placeholder="E.G. STATUS = 'ACTIVE'"
-                                                        className="h-8 text-[10px] font-bold uppercase"
+                                                        placeholder="e.g. status = 'ACTIVE'"
+                                                        className="h-8 text-sm font-semibold"
                                                     />
                                                 </div>
                                             )}
 
                                             <div className="space-y-2">
-                                                <Label className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Apply to Roles</Label>
+                                                <Label className="text-sm text-[var(--muted-foreground)]">For these roles</Label>
                                                 <div className="flex flex-wrap gap-1">
                                                     {ROLES.map((role) => (
                                                         <button
                                                             key={role}
                                                             onClick={() => toggleRole(rule.id, role)}
                                                             className={cn(
-                                                                "px-2 py-0.5 rounded text-[10px] font-bold uppercase border transition-all",
+                                                                "px-2 py-0.5 rounded text-sm font-semibold border transition-all",
                                                                 rule.roles.includes(role)
                                                                     ? "bg-[var(--primary)]/10 text-[var(--primary)] border-[var(--primary)]/30"
                                                                     : "bg-[var(--muted)]/5 text-[var(--muted-foreground)] border-[var(--border)]"
@@ -258,15 +257,15 @@ export function RbacModal({ isOpen, onClose, storage, projectId }: RbacModalProp
                         )}
                     </div>
 
-                    <div className="p-3 bg-[var(--primary)]/5 border border-[var(--primary)]/20 rounded-xl flex items-start gap-2">
+                    <div className="p-3 bg-[var(--primary)]/5 border border-[var(--primary)]/20 rounded-[20px] flex items-start gap-2">
                         <AlertCircle className="w-3.5 h-3.5 text-[var(--primary)] shrink-0 mt-0.5" />
-                        <p className="text-[13px] font-medium text-[var(--muted-foreground)] leading-relaxed">
-                            RBAC policies are applied server-side by the Data Lab proxy. Full masking replaces data with asterisks, while hashing provides a stable unique representation.
+                        <p className="text-sm text-[var(--muted-foreground)] leading-relaxed">
+                            The server applies the rules before a result leaves it. Hidden values show as stars; a code stays the same for the same value.
                         </p>
                     </div>
                 </div>
             }
-            confirmText="Save RBAC Policies"
+            confirmText="Save rules"
             loading={isSaving}
         />
     );

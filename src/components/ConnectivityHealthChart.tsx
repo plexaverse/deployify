@@ -45,7 +45,7 @@ export function ConnectivityHealthChart({
     if (!data || data.length < 2) {
         return (
             <div className={cn("flex flex-col items-center justify-center bg-[var(--muted)]/5 border border-dashed border-[var(--border)] rounded-lg", className)} style={{ height }}>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] opacity-50">Insufficient Data</span>
+                <span className="text-sm text-[var(--muted-foreground)] opacity-50">Insufficient Data</span>
             </div>
         );
     }
@@ -107,9 +107,9 @@ export function ConnectivityHealthChart({
 
                 {/* Hover indicator (simplified) */}
                 <div className="absolute inset-0 opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity">
-                    <div className="absolute right-0 top-0 bg-[var(--background)] border border-[var(--border)] rounded px-1.5 py-0.5 shadow-sm">
-                        <p className="text-[13px] font-mono font-bold whitespace-nowrap">
-                            LATEST: {latestLatency}ms
+                    <div className="absolute right-0 top-0 bg-[var(--background)] border border-[var(--border)] rounded px-1.5 py-0.5">
+                        <p className="text-sm font-mono font-semibold whitespace-nowrap">
+                            Latest: {latestLatency}ms
                         </p>
                     </div>
                 </div>
@@ -119,21 +119,21 @@ export function ConnectivityHealthChart({
                 <div className="flex items-center justify-between px-1">
                     <div className="flex items-center gap-3">
                         <div className="flex flex-col">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Average</span>
-                            <span className="text-[12px] font-mono font-bold">{avgLatency}ms</span>
+                            <span className="text-sm text-[var(--muted-foreground)]">Average</span>
+                            <span className="text-sm font-mono font-semibold">{avgLatency}ms</span>
                         </div>
                         <div className="flex flex-col">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Samples</span>
-                            <span className="text-[12px] font-mono font-bold">{data.length}</span>
+                            <span className="text-sm text-[var(--muted-foreground)]">Samples</span>
+                            <span className="text-sm font-mono font-semibold">{data.length}</span>
                         </div>
                     </div>
                     <div className="flex flex-col items-end">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Trend</span>
+                        <span className="text-sm text-[var(--muted-foreground)]">Trend</span>
                         <span className={cn(
-                            "text-[10px] font-bold uppercase",
+                            "text-sm font-semibold",
                             latestLatency <= avgLatency ? "text-[var(--success)]" : "text-[var(--warning)]"
                         )}>
-                            {latestLatency <= avgLatency ? 'STABLE' : 'SPIKING'}
+                            {latestLatency <= avgLatency ? 'Stable' : 'Spiking'}
                         </span>
                     </div>
                 </div>
