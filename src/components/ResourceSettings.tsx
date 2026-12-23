@@ -2,14 +2,13 @@
 
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { Cpu } from 'lucide-react';
-import { useStore } from '@/store';
-import { Card } from '@/components/ui/card';
-import { Button as MovingBorderButton } from '@/components/ui/moving-border';
+import { Panel, PanelTitle } from '@/components/kit';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { NativeSelect } from '@/components/ui/native-select';
 import { SegmentedControl } from '@/components/ui/segmented-control';
-import { Separator } from '@/components/ui/separator';
+import { useStore } from '@/store';
 
 interface ResourceSettingsProps {
     projectId: string;
@@ -72,85 +71,37 @@ export function ResourceSettings({ projectId, onUpdate }: ResourceSettingsProps)
     };
 
     return (
-        <Card className="overflow-hidden p-0">
-            <div className="p-6 flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[var(--primary)]/10 flex items-center justify-center shrink-0">
-                    <Cpu className="w-5 h-5 text-[var(--primary)]" />
+        <Panel id="compute">
+            <PanelTitle sub="For each running copy of your app.">Compute</PanelTitle>
+            <div className="mt-6 grid gap-6">
+                <div className="grid gap-2">
+                    <span className="text-[0.9375rem] font-semibold">CPU</span>
+                    <SegmentedControl
+                        className="w-full"
+                        options={CPU_OPTIONS.map((opt) => ({ value: String(opt), label: `${opt} vCPU` }))}
+                        value={String(cpu)}
+                        onChange={(v) => setCpu(Number(v))}
+                    />
                 </div>
-                <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Performance</span>
-                    <h3 className="text-[14px] font-bold">Compute Configuration</h3>
+                <div className="grid gap-2">
+                    <Label htmlFor="memory">Memory</Label>
+                    <NativeSelect id="memory" value={memory} onChange={(e) => setMemory(e.target.value)}>
+                        {MEMORY_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt.replace('Mi', ' MB').replace('Gi', ' GB')}</option>)}
+                    </NativeSelect>
                 </div>
+                <div className="grid grid-cols-2 gap-4">
+                    <div className="grid content-start gap-2">
+                        <Label htmlFor="min-instances">At least</Label>
+                        <Input id="min-instances" type="number" min="0" value={minInstances} onChange={(e) => setMinInstances(parseInt(e.target.value) || 0)} />
+                    </div>
+                    <div className="grid content-start gap-2">
+                        <Label htmlFor="max-instances">At most</Label>
+                        <Input id="max-instances" type="number" min="1" value={maxInstances} onChange={(e) => setMaxInstances(parseInt(e.target.value) || 1)} />
+                    </div>
+                    <p className="col-span-2 text-sm text-[var(--muted-foreground)]">Copies running. With 0, the app sleeps when nobody visits and costs nothing.</p>
+                </div>
+                <Button variant="secondary" onClick={handleSave} loading={saving}>Save compute</Button>
             </div>
-
-            <Separator className="bg-[var(--border)]" />
-
-            <div className="p-6 space-y-6">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div className="space-y-2">
-                        <Label className="text-[10px] font-bold">CPU</Label>
-                        <SegmentedControl
-                            options={CPU_OPTIONS.map(opt => ({ value: String(opt), label: `${opt} VCPU` }))}
-                            value={String(cpu)}
-                            onChange={(v) => setCpu(Number(v))}
-                        />
-                        <p className="text-[13px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">
-                            Allocated CPU for each instance
-                        </p>
-                    </div>
-                    <div className="space-y-2">
-                        <Label className="text-[10px] font-bold">Memory</Label>
-                        <SegmentedControl
-                            options={MEMORY_OPTIONS.map(opt => ({ value: opt, label: opt }))}
-                            value={memory}
-                            onChange={setMemory}
-                        />
-                        <p className="text-[13px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">
-                            Allocated Memory for each instance
-                        </p>
-                    </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div className="space-y-2">
-                        <Label htmlFor="min-instances" className="text-[10px] font-bold">Min Instances</Label>
-                        <Input
-                            id="min-instances"
-                            type="number"
-                            min="0"
-                            value={minInstances}
-                            onChange={(e) => setMinInstances(parseInt(e.target.value) || 0)}
-                        />
-                        <p className="text-[13px] font-medium text-[var(--muted-foreground)]">
-                            Minimum number of instances to keep running (0 = scales to zero)
-                        </p>
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="max-instances" className="text-[10px] font-bold">Max Instances</Label>
-                        <Input
-                            id="max-instances"
-                            type="number"
-                            min="1"
-                            value={maxInstances}
-                            onChange={(e) => setMaxInstances(parseInt(e.target.value) || 1)}
-                        />
-                        <p className="text-[13px] font-medium text-[var(--muted-foreground)]">
-                            Maximum number of instances to scale up to
-                        </p>
-                    </div>
-                </div>
-
-                <div className="flex justify-end pt-2">
-                    <MovingBorderButton
-                        onClick={handleSave}
-                        loading={saving}
-                        containerClassName="h-10 w-32"
-                        className="text-[10px] font-bold uppercase tracking-wider"
-                    >
-                        Save Changes
-                    </MovingBorderButton>
-                </div>
-            </div>
-        </Card>
+        </Panel>
     );
 }

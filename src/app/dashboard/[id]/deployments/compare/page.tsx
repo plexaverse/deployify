@@ -1,366 +1,163 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useParams, useSearchParams, useRouter } from 'next/navigation';
-import {
-    ArrowLeft,
-    GitBranch,
-    ArrowRight,
-    ArrowLeftRight,
-    History,
-    LayoutGrid
-} from 'lucide-react';
-import { useStore } from '@/store';
-import { cn } from '@/lib/utils';
-import { Card } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { useId, useState } from 'react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { ArrowLeft, ArrowLeftRight } from 'lucide-react';
+import { EmptyState } from '@/components/EmptyState';
+import { Eyebrow, KeyRow, PageBody, PageHead, Panel, PanelTitle } from '@/components/kit';
+import { ProjectPending, useProject } from '@/components/ProjectState';
+import { StatusBadge } from '@/components/StatusBadge';
+import { buttonVariants } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
-import { Separator } from '@/components/ui/separator';
+import { commitTitle, dateTime, shortSha } from '@/lib/deployment-view';
+import { cn, formatDuration } from '@/lib/utils';
+import { useStore } from '@/store';
 import type { Deployment } from '@/types';
 
+interface Row {
+    name: string;
+    before: number | null | undefined;
+    after: number | null | undefined;
+    show: (value: number) => string;
+    lowerIsBetter?: boolean;
+}
+
+const ms = (value: number) => `${(value / 1000).toFixed(1)} s`;
+
 export default function CompareDeploymentsPage() {
-    const params = useParams();
-    const searchParams = useSearchParams();
+    const project = useProject();
     const router = useRouter();
-    const projectId = params.id as string;
+    const searchParams = useSearchParams();
+    const { currentDeployments: deployments, isLoadingProject } = useStore();
+    const [picked, setPicked] = useState<{ base?: string; target?: string }>({});
 
-    const {
-        currentProject,
-        currentDeployments,
-        fetchProjectDetails,
-        isLoadingProject
-    } = useStore();
+    if (!project) return <ProjectPending />;
 
-    const [baseId, setBaseId] = useState<string>(searchParams.get('base') || '');
-    const [targetId, setTargetId] = useState<string>(searchParams.get('target') || '');
+    const baseId = picked.base || searchParams.get('base') || deployments[1]?.id || '';
+    const targetId = picked.target || searchParams.get('target') || deployments[0]?.id || '';
+    const before = deployments.find((d) => d.id === baseId);
+    const after = deployments.find((d) => d.id === targetId);
 
-    useEffect(() => {
-        if (projectId) {
-            fetchProjectDetails(projectId);
-        }
-    }, [projectId, fetchProjectDetails]);
-
-    // Set defaults if not provided
-    useEffect(() => {
-        if (!isLoadingProject && currentDeployments.length >= 2) {
-            setTimeout(() => {
-                if (!baseId) setBaseId(currentDeployments[1].id);
-                if (!targetId) setTargetId(currentDeployments[0].id);
-            }, 0);
-        }
-    }, [isLoadingProject, currentDeployments, baseId, targetId]);
-
-    const baseDeployment = currentDeployments.find(d => d.id === baseId);
-    const targetDeployment = currentDeployments.find(d => d.id === targetId);
-
-    const updateUrl = (newBase: string, newTarget: string) => {
-        router.push(`/dashboard/${projectId}/deployments/compare?base=${newBase}&target=${newTarget}`);
+    const pick = (base: string, target: string) => {
+        setPicked({ base, target });
+        router.replace(`/dashboard/${project.id}/deployments/compare?base=${base}&target=${target}`, { scroll: false });
     };
 
-    const handleBaseChange = (id: string) => {
-        setBaseId(id);
-        updateUrl(id, targetId);
-    };
-
-    const handleTargetChange = (id: string) => {
-        setTargetId(id);
-        updateUrl(baseId, id);
-    };
-
-    const formatDuration = (ms?: number) => {
-        if (!ms) return '-';
-        const seconds = Math.floor(ms / 1000);
-        return `${seconds}s`;
-    };
-
-    const getScoreColor = (score: number) => {
-        if (score >= 0.9) return 'text-[var(--success)]';
-        if (score >= 0.5) return 'text-[var(--warning)]';
-        return 'text-[var(--error)]';
-    };
-
-    const renderMetricDiff = (
-        baseVal: number | undefined | null,
-        targetVal: number | undefined | null,
-        formatter: (v: number) => string,
-        inverse = false // true means lower is better (e.g. duration, LCP)
-    ) => {
-        if (baseVal === undefined || baseVal === null || targetVal === undefined || targetVal === null) return null;
-
-        const diff = targetVal - baseVal;
-        const percent = baseVal !== 0 ? (diff / baseVal) * 100 : 0;
-        const isImprovement = inverse ? diff < 0 : diff > 0;
-        const isNeutral = diff === 0;
-
-        if (isNeutral) return <span className="text-[var(--muted-foreground)] text-[10px] font-bold uppercase tracking-wider ml-2">No change</span>;
-
-        return (
-            <span className={cn("text-[10px] font-bold uppercase tracking-wider ml-2 flex items-center gap-0.5", isImprovement ? "text-[var(--success)]" : "text-[var(--error)]")}>
-                {diff > 0 ? '+' : ''}{formatter(diff)} ({diff > 0 ? '+' : ''}{percent.toFixed(1)}%)
-            </span>
-        );
-    };
-
-    if (isLoadingProject) {
-         return (
-            <div className="max-w-7xl mx-auto px-6 md:px-8 py-8 space-y-10">
-                <div className="space-y-4">
-                    <Skeleton className="h-8 w-32" />
-                    <div className="space-y-2">
-                        <Skeleton className="h-10 w-1/4" />
-                        <Skeleton className="h-4 w-1/2" />
-                    </div>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                     <Skeleton className="h-96 w-full rounded-xl" />
-                     <Skeleton className="h-96 w-full rounded-xl" />
-                </div>
-            </div>
-        );
-    }
-
-    if (!currentProject) return null;
+    const rows: Row[] = before && after ? [
+        { name: 'Build time', before: before.buildDurationMs, after: after.buildDurationMs, show: (v: number) => formatDuration(v), lowerIsBetter: true },
+        { name: 'Performance score', before: before.performanceMetrics?.performanceScore, after: after.performanceMetrics?.performanceScore, show: (v: number) => String(Math.round(v * 100)) },
+        { name: 'Main content shows (LCP)', before: before.performanceMetrics?.lcp, after: after.performanceMetrics?.lcp, show: ms, lowerIsBetter: true },
+        { name: 'Layout moves (CLS)', before: before.performanceMetrics?.cls, after: after.performanceMetrics?.cls, show: (v: number) => v.toFixed(3), lowerIsBetter: true },
+    ] : [];
+    const measured = rows.filter((row) => row.before != null || row.after != null);
+    const results = measured.map((row) => ({ row, ...judge(row) }));
+    const better = results.filter((r) => r.verdict === 'better').map((r) => r.row.name.toLowerCase());
+    const worse = results.filter((r) => r.verdict === 'worse').map((r) => r.row.name.toLowerCase());
 
     return (
-        <div className="max-w-7xl mx-auto px-6 md:px-8 py-8 space-y-10">
-            {/* Breadcrumb */}
-            <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => router.back()}
-                className="group text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] hover:text-[var(--foreground)] -ml-2 h-auto py-0"
-            >
-                <ArrowLeft className="w-4 h-4 mr-2 group-hover:-translate-x-1 transition-transform" />
-                Back to Project
-            </Button>
+        <PageBody>
+            <PageHead
+                label={project.name}
+                title="Compare."
+                lead="Two deploys side by side: how long they took to build and how fast the site is."
+                actions={
+                    <Link href={`/dashboard/${project.id}/deployments`} className={buttonVariants({ variant: 'secondary', className: 'gap-2' })}>
+                        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                        Deployments
+                    </Link>
+                }
+            />
 
-            {/* Page Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-                <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-2xl bg-[var(--primary)]/10 flex items-center justify-center shrink-0">
-                        <ArrowLeftRight className="w-8 h-8 text-[var(--primary)]" />
+            {deployments.length < 2 && !isLoadingProject ? (
+                <EmptyState title="Two deploys are needed" icon={ArrowLeftRight} description="Deploy once more and come back." />
+            ) : (
+                <>
+                    <div className="grid gap-5 md:grid-cols-2">
+                        <Side title="Before" deployments={deployments} value={baseId} deployment={before} onChange={(id) => pick(id, targetId)} />
+                        <Side title="After" deployments={deployments} value={targetId} deployment={after} onChange={(id) => pick(baseId, id)} highlight />
                     </div>
-                    <div className="space-y-1">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Performance Analysis</span>
-                        <h1 className="text-[22px] font-bold tracking-tight">Compare Deployments</h1>
-                    </div>
-                </div>
-            </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                {/* Base Deployment Selector */}
-                <Card className="overflow-hidden p-0">
-                    <div className="p-6 flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-[var(--primary)]/10 flex items-center justify-center shrink-0">
-                            <History className="w-5 h-5 text-[var(--primary)]" />
-                        </div>
-                        <div>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Base Deployment</span>
-                            <h3 className="text-[14px] font-bold">Previous Version</h3>
-                        </div>
-                    </div>
-                    <Separator className="bg-[var(--border)]" />
-                    <div className="p-6 space-y-6">
-                        <div>
-                            <label className="text-[10px] font-bold mb-3 block">Select Source</label>
-                            <NativeSelect
-                                value={baseId}
-                                onChange={(e) => handleBaseChange(e.target.value)}
-                            >
-                                <option value="">SELECT DEPLOYMENT</option>
-                                {currentDeployments.map(d => (
-                                    <option key={d.id} value={d.id}>
-                                        {d.gitCommitMessage.toUpperCase()} ({d.gitCommitSha.substring(0, 7).toUpperCase()})
-                                    </option>
-                                ))}
-                            </NativeSelect>
-                        </div>
+                    {before && after && (
+                        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+                            <Panel>
+                                <PanelTitle>What changed</PanelTitle>
+                                {measured.length === 0 ? (
+                                    <p className="mt-6 text-[var(--muted-foreground)]">Neither deploy has a build time or a speed measurement yet.</p>
+                                ) : (
+                                    <div className="mt-5 overflow-x-auto">
+                                        <table className="data-table">
+                                            <thead><tr><th>Measured</th><th>Before</th><th>After</th><th>Change</th></tr></thead>
+                                            <tbody>
+                                                {results.map(({ row, verdict, change }) => (
+                                                    <tr key={row.name}>
+                                                        <td className="min-w-40">{row.name}</td>
+                                                        <td className="whitespace-nowrap font-mono tabular-nums">{row.before != null ? row.show(row.before) : 'None'}</td>
+                                                        <td className="whitespace-nowrap font-mono font-semibold tabular-nums !text-[var(--foreground)]">{row.after != null ? row.show(row.after) : 'None'}</td>
+                                                        <td className={cn('whitespace-nowrap', verdict === 'better' && '!text-[var(--success)]', verdict === 'worse' && '!text-[var(--error)]')}>{change}</td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                )}
+                            </Panel>
 
-                        {baseDeployment ? (
-                            <DeploymentSummary deployment={baseDeployment} />
-                        ) : (
-                             <div className="h-48 flex items-center justify-center text-[var(--muted-foreground)] border border-dashed border-[var(--border)] rounded-lg text-[10px] font-bold">
-                                Select a deployment
-                            </div>
-                        )}
-                    </div>
-                </Card>
-
-                {/* Target Deployment Selector */}
-                <Card className="overflow-hidden p-0">
-                    <div className="p-6 flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-[var(--primary)]/10 flex items-center justify-center shrink-0">
-                            <ArrowRight className="w-5 h-5 text-[var(--primary)]" />
+                            <Panel tone="lavender">
+                                <PanelTitle>In short</PanelTitle>
+                                <p className="mt-5 text-lg leading-relaxed">
+                                    {before.id === after.id
+                                        ? 'This is the same deploy on both sides. Pick another one.'
+                                        : better.length === 0 && worse.length === 0
+                                            ? 'Nothing measured has changed between these two.'
+                                            : [better.length > 0 && `Better: ${better.join(', ')}.`, worse.length > 0 && `Worse: ${worse.join(', ')}.`].filter(Boolean).join(' ')}
+                                </p>
+                            </Panel>
                         </div>
-                        <div>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Target Deployment</span>
-                            <h3 className="text-[14px] font-bold">New Version</h3>
-                        </div>
-                    </div>
-                    <Separator className="bg-[var(--border)]" />
-                    <div className="p-6 space-y-6">
-                        <div>
-                            <label className="text-[10px] font-bold mb-3 block">Select Target</label>
-                            <NativeSelect
-                                value={targetId}
-                                onChange={(e) => handleTargetChange(e.target.value)}
-                            >
-                                <option value="">SELECT DEPLOYMENT</option>
-                                {currentDeployments.map(d => (
-                                    <option key={d.id} value={d.id}>
-                                        {d.gitCommitMessage.toUpperCase()} ({d.gitCommitSha.substring(0, 7).toUpperCase()})
-                                    </option>
-                                ))}
-                            </NativeSelect>
-                        </div>
-
-                        {targetDeployment ? (
-                            <DeploymentSummary deployment={targetDeployment} />
-                        ) : (
-                            <div className="h-48 flex items-center justify-center text-[var(--muted-foreground)] border border-dashed border-[var(--border)] rounded-lg text-[10px] font-bold">
-                                Select a deployment
-                            </div>
-                        )}
-                    </div>
-                </Card>
-            </div>
-
-            {/* Comparison Table */}
-            {baseDeployment && targetDeployment && (
-                <Card className="overflow-hidden p-0 border-[var(--border)] shadow-sm">
-                    <div className="px-6 py-4 border-b border-[var(--border)] flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-[var(--primary)]/10 flex items-center justify-center shrink-0">
-                            <LayoutGrid className="w-5 h-5 text-[var(--primary)]" />
-                        </div>
-                        <div>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Performance Metrics</span>
-                            <h3 className="text-[14px] font-bold">Comparison Results</h3>
-                        </div>
-                    </div>
-                    <div className="divide-y divide-[var(--border)]">
-                        <ComparisonRow
-                            label="Build Duration"
-                            baseValue={formatDuration(baseDeployment.buildDurationMs)}
-                            targetValue={
-                                <span className="flex items-center">
-                                    {formatDuration(targetDeployment.buildDurationMs)}
-                                    {renderMetricDiff(baseDeployment.buildDurationMs, targetDeployment.buildDurationMs, (v) => `${(v/1000).toFixed(1)}s`, true)}
-                                </span>
-                            }
-                        />
-
-                        {/* Lighthouse Performance */}
-                        <ComparisonRow
-                            label="Performance Score"
-                            baseValue={
-                                baseDeployment.performanceMetrics ? (
-                                    <span className={getScoreColor(baseDeployment.performanceMetrics.performanceScore)}>
-                                        {Math.round(baseDeployment.performanceMetrics.performanceScore * 100)}
-                                    </span>
-                                ) : '-'
-                            }
-                            targetValue={
-                                targetDeployment.performanceMetrics ? (
-                                    <span className="flex items-center">
-                                        <span className={getScoreColor(targetDeployment.performanceMetrics.performanceScore)}>
-                                            {Math.round(targetDeployment.performanceMetrics.performanceScore * 100)}
-                                        </span>
-                                        {baseDeployment.performanceMetrics && renderMetricDiff(
-                                            baseDeployment.performanceMetrics.performanceScore * 100,
-                                            targetDeployment.performanceMetrics.performanceScore * 100,
-                                            (v) => v.toFixed(0),
-                                            false
-                                        )}
-                                    </span>
-                                ) : '-'
-                            }
-                        />
-
-                        {/* Core Web Vitals */}
-                        {targetDeployment.performanceMetrics && (
-                            <>
-                                <ComparisonRow
-                                    label="LCP (Largest Contentful Paint)"
-                                    baseValue={baseDeployment.performanceMetrics?.lcp !== undefined ? `${baseDeployment.performanceMetrics.lcp.toFixed(0)}ms` : '-'}
-                                    targetValue={
-                                        <span className="flex items-center">
-                                            {targetDeployment.performanceMetrics?.lcp !== undefined ? `${targetDeployment.performanceMetrics.lcp.toFixed(0)}ms` : '-'}
-                                            {baseDeployment.performanceMetrics?.lcp !== undefined && targetDeployment.performanceMetrics?.lcp !== undefined && renderMetricDiff(
-                                                baseDeployment.performanceMetrics.lcp,
-                                                targetDeployment.performanceMetrics.lcp,
-                                                (v) => `${v.toFixed(0)}ms`,
-                                                true
-                                            )}
-                                        </span>
-                                    }
-                                />
-                                <ComparisonRow
-                                    label="CLS (Cumulative Layout Shift)"
-                                    baseValue={baseDeployment.performanceMetrics?.cls !== undefined ? baseDeployment.performanceMetrics.cls.toFixed(3) : '-'}
-                                    targetValue={
-                                        <span className="flex items-center">
-                                            {targetDeployment.performanceMetrics?.cls !== undefined ? targetDeployment.performanceMetrics.cls.toFixed(3) : '-'}
-                                            {baseDeployment.performanceMetrics?.cls !== undefined && targetDeployment.performanceMetrics?.cls !== undefined && renderMetricDiff(
-                                                baseDeployment.performanceMetrics.cls,
-                                                targetDeployment.performanceMetrics.cls,
-                                                (v) => v.toFixed(3),
-                                                true
-                                            )}
-                                        </span>
-                                    }
-                                />
-                            </>
-                        )}
-                    </div>
-                </Card>
+                    )}
+                </>
             )}
-        </div>
+        </PageBody>
     );
 }
 
-function DeploymentSummary({ deployment }: { deployment: Deployment }) {
+function judge(row: Row): { verdict: 'better' | 'worse' | 'same' | 'unknown'; change: string } {
+    if (row.before == null || row.after == null) return { verdict: 'unknown', change: 'Cannot compare' };
+    const diff = row.after - row.before;
+    if (diff === 0 || row.show(row.before) === row.show(row.after)) return { verdict: 'same', change: 'Same' };
+    const percent = row.before !== 0 ? `${diff > 0 ? '+' : ''}${Math.round((diff / row.before) * 100)}%` : diff > 0 ? 'Higher' : 'Lower';
+    return { verdict: (row.lowerIsBetter ? diff < 0 : diff > 0) ? 'better' : 'worse', change: percent };
+}
+
+function Side({ title, deployments, value, deployment, onChange, highlight }: {
+    title: string;
+    deployments: Deployment[];
+    value: string;
+    deployment?: Deployment;
+    onChange: (id: string) => void;
+    highlight?: boolean;
+}) {
+    const selectId = useId();
     return (
-        <div className="space-y-6">
-            <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                    <h3 className="text-[14px] font-bold text-[var(--foreground)] truncate">{deployment.gitCommitMessage}</h3>
-                    <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] mt-1">
-                        <GitBranch className="w-3.5 h-3.5" />
-                        <span className="font-mono text-[var(--foreground)]">{deployment.gitBranch}</span>
-                        <span className="text-[var(--muted)]">•</span>
-                        <span className="font-mono text-[var(--foreground)]">{deployment.gitCommitSha.substring(0, 7)}</span>
+        <Panel tone={highlight ? 'corner' : 'ink'} className="grid content-start gap-6">
+            <label htmlFor={selectId}><Eyebrow>{title}</Eyebrow></label>
+            <NativeSelect id={selectId} value={value} onChange={(e) => onChange(e.target.value)}>
+                {deployments.map((d) => (
+                    <option key={d.id} value={d.id}>{shortSha(d)} · {commitTitle(d)}</option>
+                ))}
+            </NativeSelect>
+            {deployment && (
+                <div className="grid gap-3">
+                    <h2 className="line-clamp-2 text-2xl font-extrabold">{commitTitle(deployment)}</h2>
+                    <StatusBadge status={deployment.status} />
+                    <div className="mt-2 grid gap-2.5">
+                        <KeyRow name="Branch">{deployment.gitBranch}</KeyRow>
+                        <KeyRow name="Kind">{deployment.type === 'production' ? 'Production' : 'Preview'}</KeyRow>
+                        <KeyRow name="Author">{deployment.gitCommitAuthor}</KeyRow>
+                        <KeyRow name="Started">{dateTime(deployment.createdAt)}</KeyRow>
                     </div>
                 </div>
-                <Badge variant={deployment.status === 'ready' ? 'success' : 'secondary'} className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5">
-                    {deployment.status.toUpperCase()}
-                </Badge>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-                <div className="p-4 bg-[var(--muted)]/5 rounded-xl border border-[var(--border)]/50 transition-colors hover:bg-[var(--muted)]/10">
-                    <div className="text-[var(--muted-foreground)] text-[10px] font-bold uppercase tracking-wider mb-1">Created</div>
-                    <div className="text-[10px] font-bold text-[var(--foreground)]">{new Date(deployment.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase()}</div>
-                </div>
-                 <div className="p-4 bg-[var(--muted)]/5 rounded-xl border border-[var(--border)]/50 transition-colors hover:bg-[var(--muted)]/10">
-                    <div className="text-[var(--muted-foreground)] text-[10px] font-bold uppercase tracking-wider mb-1">Environment</div>
-                    <div className="text-[10px] font-bold text-[var(--foreground)] uppercase">{deployment.type}</div>
-                </div>
-            </div>
-        </div>
-    );
-}
-
-function ComparisonRow({ label, baseValue, targetValue }: { label: string, baseValue: React.ReactNode, targetValue: React.ReactNode }) {
-    return (
-        <div className="grid grid-cols-3 px-6 py-4 items-center hover:bg-[var(--card-hover)] transition-colors group">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">{label}</div>
-            <div className="text-[12px] font-mono font-bold">{baseValue}</div>
-            <div className="text-[12px] font-mono font-bold flex items-center gap-2">
-                {targetValue}
-                <ArrowRight className="w-3.5 h-3.5 text-[var(--muted-foreground)] opacity-0 group-hover:opacity-20 transition-opacity ml-auto" />
-            </div>
-        </div>
+            )}
+        </Panel>
     );
 }

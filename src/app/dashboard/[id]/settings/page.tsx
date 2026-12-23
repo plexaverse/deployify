@@ -1,467 +1,168 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Settings, Bell, Shield, AlertTriangle } from 'lucide-react';
-import { EnvVariablesSection } from '@/components/EnvVariablesSection';
-import { DomainsSection } from '@/components/DomainsSection';
-import { RegionSettings } from '@/components/RegionSettings';
-import { ResourceSettings } from '@/components/ResourceSettings';
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { BranchDeploymentsSettings } from '@/components/BranchDeploymentsSettings';
 import { CronsSection } from '@/components/CronsSection';
-import { useStore } from '@/store';
-import { Card } from '@/components/ui/card';
+import { DomainsSection } from '@/components/DomainsSection';
+import { EnvVariablesSection } from '@/components/EnvVariablesSection';
+import { PageBody, PageHead, Panel, PanelTitle } from '@/components/kit';
+import { ProjectPending, useProject } from '@/components/ProjectState';
+import { RegionSettings } from '@/components/RegionSettings';
+import { ResourceSettings } from '@/components/ResourceSettings';
+import { SettingsToggle } from '@/components/SettingsToggle';
+import { Button } from '@/components/ui/button';
+import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Button } from '@/components/ui/button';
-import { Button as MovingBorderButton } from '@/components/ui/moving-border';
-import { Skeleton } from '@/components/ui/skeleton';
-import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { NativeSelect } from '@/components/ui/native-select';
-import { Separator } from '@/components/ui/separator';
-import { SettingsToggle } from '@/components/SettingsToggle';
+import { useStore } from '@/store';
+
+const FRAMEWORKS = [
+    ['nextjs', 'Next.js'], ['vite', 'Vite'], ['astro', 'Astro'], ['remix', 'Remix'],
+    ['nuxt', 'Nuxt'], ['sveltekit', 'SvelteKit'], ['bun', 'Bun'], ['docker', 'Docker'],
+];
 
 export default function ProjectSettingsPage() {
-    const params = useParams();
+    const project = useProject();
     const router = useRouter();
     const {
-        currentProject: project,
-        isLoadingProject: loading,
-        buildCommand,
-        installCommand,
-        rootDirectory,
-        outputDirectory,
-        framework,
-        buildTimeout,
-        webhookUrl,
-        emailNotifications,
-        autoDeployPrs,
-        cloudArmorEnabled,
-        isSavingProjectSettings: saving,
-        isSavingWebhook: savingWebhook,
-        isSavingSecurity: savingSecurity,
-        setProjectSettingsField,
-        fetchProjectDetails,
-        saveProjectSettings,
-        saveNotificationSettings,
-        saveSecuritySettings,
-        deleteProject
+        buildCommand, installCommand, rootDirectory, outputDirectory, framework, buildTimeout, webhookUrl,
+        emailNotifications, autoDeployPrs, cloudArmorEnabled,
+        isSavingProjectSettings, isSavingWebhook, isSavingSecurity,
+        setProjectSettingsField, fetchProjectDetails, saveProjectSettings, saveNotificationSettings, saveSecuritySettings, deleteProject,
     } = useStore();
-
-    const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+    const [askDelete, setAskDelete] = useState(false);
+    const [typedName, setTypedName] = useState('');
     const [isDeleting, setIsDeleting] = useState(false);
 
-    useEffect(() => {
-        if (params.id) {
-            fetchProjectDetails(params.id as string);
-        }
-    }, [params.id, fetchProjectDetails]);
+    if (!project) return <ProjectPending />;
 
-    const handleDeleteProject = async () => {
-        if (!project) return;
+    const refresh = () => fetchProjectDetails(project.id);
+
+    const handleDelete = async () => {
         setIsDeleting(true);
         const success = await deleteProject(project.id);
         setIsDeleting(false);
-        if (success) {
-            setIsDeleteModalOpen(false);
-            router.push('/dashboard');
-        }
+        if (success) router.push('/dashboard');
     };
 
-    if (loading) {
-        return (
-            <div className="max-w-7xl mx-auto px-6 md:px-8 py-8 space-y-10">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-                    <div className="flex items-center gap-4">
-                        <Skeleton className="w-12 h-12 rounded-2xl shrink-0" />
-                        <div className="space-y-2">
-                            <Skeleton className="h-3 w-32" />
-                            <Skeleton className="h-8 w-48" />
-                        </div>
-                    </div>
-                </div>
-
-                <div className="space-y-8">
-                    {[1, 2, 3].map((i) => (
-                        <Card key={i} className="overflow-hidden p-0">
-                            <div className="p-6 flex items-center gap-3">
-                                <Skeleton className="w-10 h-10 rounded-xl shrink-0" />
-                                <div className="space-y-2">
-                                    <Skeleton className="h-3 w-24" />
-                                    <Skeleton className="h-5 w-40" />
-                                </div>
-                            </div>
-                            <Separator />
-                            <div className="p-6">
-                                <Skeleton className="h-24 w-full rounded-xl" />
-                            </div>
-                        </Card>
-                    ))}
-                </div>
-            </div>
-        );
-    }
-
-    if (!project) {
-        return (
-            <div className="max-w-7xl mx-auto px-6 md:px-8 py-8 space-y-10">
-                <div className="flex flex-col items-center justify-center min-h-[400px] text-center space-y-4">
-                    <div className="w-16 h-16 rounded-2xl bg-[var(--muted)]/10 flex items-center justify-center">
-                        <Settings className="w-8 h-8 text-[var(--muted-foreground)]" />
-                    </div>
-                    <div className="space-y-2">
-                        <h2 className="text-[17px] font-bold">Project Not Found</h2>
-                        <p className="text-[13px] font-medium text-[var(--muted-foreground)]">
-                            The project you are looking for does not exist or you don&apos;t have access.
-                        </p>
-                    </div>
-                    <Link href="/dashboard">
-                        <Button variant="outline" className="text-[10px] font-bold uppercase tracking-wider">
-                            Back to Dashboard
-                        </Button>
-                    </Link>
-                </div>
-            </div>
-        );
-    }
+    const field = (id: string, label: string, name: string, value: string, placeholder: string, help: string, extra?: React.InputHTMLAttributes<HTMLInputElement>) => (
+        <div className="grid content-start gap-2">
+            <Label htmlFor={id}>{label}</Label>
+            <Input id={id} type="text" value={value} placeholder={placeholder} onChange={(e) => setProjectSettingsField(name, e.target.value)} className="font-mono" {...extra} />
+            <p className="text-sm text-[var(--muted-foreground)]">{help}</p>
+        </div>
+    );
 
     return (
-        <div className="max-w-7xl mx-auto px-6 md:px-8 py-8 space-y-10">
-            {/* Breadcrumb */}
-            <Link
-                href={`/dashboard/${project.id}`}
-                className="inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
-            >
-                <ArrowLeft className="w-4 h-4" />
-                Back to {project.name}
-            </Link>
+        <PageBody>
+            <PageHead label={project.name} title="Settings." lead="How this project is built, where it runs and who can reach it." />
 
-            {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-                <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-2xl bg-[var(--primary)]/10 flex items-center justify-center shrink-0">
-                        <Settings className="w-8 h-8 text-[var(--primary)]" />
-                    </div>
-                    <div className="space-y-1">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Project Configuration</span>
-                        <h1 className="text-[22px] font-bold tracking-tight">Project Settings</h1>
-                    </div>
+            <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+                <div className="grid min-w-0 gap-5">
+                    <Panel id="build">
+                        <PanelTitle sub="Leave a field empty to use the default for the framework.">Build</PanelTitle>
+                        <form className="mt-6 grid gap-6" onSubmit={(e) => { e.preventDefault(); saveProjectSettings(project.id); }}>
+                            <div className="grid gap-6 sm:grid-cols-2">
+                                <div className="grid content-start gap-2">
+                                    <Label htmlFor="framework">Framework</Label>
+                                    <NativeSelect id="framework" value={framework} onChange={(e) => setProjectSettingsField('framework', e.target.value)}>
+                                        {FRAMEWORKS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                                    </NativeSelect>
+                                    <p className="text-sm text-[var(--muted-foreground)]">Docker uses the Dockerfile in your repo.</p>
+                                </div>
+                                {field('root-directory', 'Root folder', 'rootDirectory', rootDirectory, './', 'Where the app is, if the repo holds more than one.')}
+                                {field('install-command', 'Install command', 'installCommand', installCommand, 'npm install', 'Runs first.')}
+                                {field('build-command', 'Build command', 'buildCommand', buildCommand, 'npm run build', 'Runs after the install.')}
+                                {field('output-directory', 'Output folder', 'outputDirectory', outputDirectory, '.next', 'Where the build puts the finished app.')}
+                                {field('build-timeout', 'Time limit, in seconds', 'buildTimeout', buildTimeout, '1800', 'A build stops after this. The most is 3600.', { type: 'number', min: 1, max: 3600 })}
+                            </div>
+                            <div className="border-t border-[var(--border)] pt-6">
+                                <SettingsToggle
+                                    id="auto-deploy-prs"
+                                    title="Previews for pull requests"
+                                    description="Every pull request gets its own link. Turn this off to save build minutes."
+                                    checked={autoDeployPrs}
+                                    onCheckedChange={(checked) => setProjectSettingsField('autoDeployPrs', checked)}
+                                />
+                            </div>
+                            <div className="flex justify-end">
+                                <Button type="submit" loading={isSavingProjectSettings}>Save build settings</Button>
+                            </div>
+                        </form>
+                    </Panel>
+
+                    <EnvVariablesSection projectId={project.id} onUpdate={refresh} />
+                    <DomainsSection projectId={project.id} productionUrl={project.productionUrl} onUpdate={refresh} />
+                    <CronsSection projectId={project.id} onUpdate={refresh} />
                 </div>
-            </div>
 
-            <div className="space-y-8">
-                {/* Domains Section */}
-                <DomainsSection
-                    projectId={project.id}
-                    productionUrl={project.productionUrl}
-                    onUpdate={() => fetchProjectDetails(project.id)}
-                />
+                <div className="grid min-w-0 gap-5 md:grid-cols-2 xl:grid-cols-1">
+                    <RegionSettings projectId={project.id} onUpdate={refresh} />
+                    <ResourceSettings projectId={project.id} onUpdate={refresh} />
+                    <BranchDeploymentsSettings projectId={project.id} onUpdate={refresh} />
 
-                {/* Environment Variables Section */}
-                <EnvVariablesSection
-                    projectId={project.id}
-                    onUpdate={() => fetchProjectDetails(project.id)}
-                />
-
-                {/* Region Settings */}
-                <RegionSettings
-                    projectId={project.id}
-                    onUpdate={() => fetchProjectDetails(project.id)}
-                />
-
-                {/* Resource Settings */}
-                <ResourceSettings
-                    projectId={project.id}
-                    onUpdate={() => fetchProjectDetails(project.id)}
-                />
-
-                {/* Build Settings */}
-                <Card className="overflow-hidden p-0">
-                    <div className="p-6 flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-[var(--primary)]/10 flex items-center justify-center shrink-0">
-                            <Settings className="w-5 h-5 text-[var(--primary)]" />
-                        </div>
-                        <div>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Build Settings</span>
-                            <h3 className="text-[14px] font-bold">Configuration</h3>
-                        </div>
-                    </div>
-
-                    <Separator className="bg-[var(--border)]" />
-
-                    <div className="p-6 space-y-6">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                            <div className="space-y-2">
-                                <Label htmlFor="framework" className="text-[10px] font-bold">Framework</Label>
-                                <NativeSelect
-                                    id="framework"
-                                    value={framework}
-                                    onChange={(e) => setProjectSettingsField('framework', e.target.value)}
-                                >
-                                    <option value="nextjs">NEXT.JS</option>
-                                    <option value="vite">VITE</option>
-                                    <option value="astro">ASTRO</option>
-                                    <option value="remix">REMIX</option>
-                                    <option value="nuxt">NUXT</option>
-                                    <option value="sveltekit">SVELTEKIT</option>
-                                    <option value="bun">BUN</option>
-                                    <option value="docker">DOCKER</option>
-                                </NativeSelect>
-                                <p className="text-[13px] font-medium text-[var(--muted-foreground)]">
-                                    The framework used for building. Use &quot;DOCKER&quot; to use your own Dockerfile.
-                                </p>
-                            </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="root-directory" className="text-[10px] font-bold">Root Directory</Label>
-                                <Input
-                                    id="root-directory"
-                                    type="text"
-                                    value={rootDirectory}
-                                    onChange={(e) => setProjectSettingsField('rootDirectory', e.target.value)}
-                                    placeholder="./"
-                                    className="placeholder:text-[12px] placeholder:font-bold placeholder:uppercase placeholder:tracking-wider"
-                                />
-                                <p className="text-[13px] font-medium text-[var(--muted-foreground)]">
-                                    The directory within your project where code is located.
-                                </p>
-                            </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                            <div className="space-y-2">
-                                <Label htmlFor="build-command" className="text-[10px] font-bold">Build Command</Label>
-                                <Input
-                                    id="build-command"
-                                    type="text"
-                                    value={buildCommand}
-                                    onChange={(e) => setProjectSettingsField('buildCommand', e.target.value)}
-                                    placeholder="NPM RUN BUILD"
-                                    className="placeholder:text-[12px] placeholder:font-bold placeholder:uppercase placeholder:tracking-wider"
-                                />
-                                <p className="text-[13px] font-medium text-[var(--muted-foreground)]">
-                                    The command used to build your project.
-                                </p>
-                            </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="output-directory" className="text-[10px] font-bold">Output Directory</Label>
-                                <Input
-                                    id="output-directory"
-                                    type="text"
-                                    value={outputDirectory}
-                                    onChange={(e) => setProjectSettingsField('outputDirectory', e.target.value)}
-                                    placeholder=".NEXT"
-                                    className="placeholder:text-[12px] placeholder:font-bold placeholder:uppercase placeholder:tracking-wider"
-                                />
-                                <p className="text-[13px] font-medium text-[var(--muted-foreground)]">
-                                    The directory where build artifacts are located.
-                                </p>
-                            </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                            <div className="space-y-2">
-                                <Label htmlFor="install-command" className="text-[10px] font-bold">Install Command</Label>
-                                <Input
-                                    id="install-command"
-                                    type="text"
-                                    value={installCommand}
-                                    onChange={(e) => setProjectSettingsField('installCommand', e.target.value)}
-                                    placeholder="NPM INSTALL"
-                                    className="placeholder:text-[12px] placeholder:font-bold placeholder:uppercase placeholder:tracking-wider"
-                                />
-                                <p className="text-[13px] font-medium text-[var(--muted-foreground)]">
-                                    The command used to install dependencies.
-                                </p>
-                            </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="build-timeout" className="text-[10px] font-bold">Build Timeout (Seconds)</Label>
-                                <Input
-                                    id="build-timeout"
-                                    type="number"
-                                    min={1}
-                                    max={3600}
-                                    value={buildTimeout}
-                                    onChange={(e) => setProjectSettingsField('buildTimeout', e.target.value)}
-                                    placeholder="1800"
-                                    className="placeholder:text-[10px] placeholder:font-bold placeholder:uppercase placeholder:tracking-wider"
-                                />
-                                <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">
-                                    How long a build may run before it is aborted, up to 3600s. Leave empty for the default of 1800s (30 minutes).
-                                </p>
-                            </div>
-                        </div>
-
-                        <Separator className="my-4" />
-
-                        <SettingsToggle
-                            id="auto-deploy-prs"
-                            title="Automatic PR Deployments"
-                            description="If enabled, every Pull Request will automatically trigger a new preview deployment. Disable this to save on server costs."
-                            checked={autoDeployPrs}
-                            onCheckedChange={(checked) => setProjectSettingsField('autoDeployPrs', checked)}
-                        />
-
-                        <div className="flex justify-end pt-2">
-                            <MovingBorderButton
-                                onClick={() => saveProjectSettings(project.id)}
-                                loading={saving}
-                                containerClassName="h-10 w-36"
-                                className="text-[10px] font-bold uppercase tracking-wider"
-                            >
-                                Save Changes
-                            </MovingBorderButton>
-                        </div>
-                    </div>
-                </Card>
-
-                {/* Branch Deployments */}
-                <BranchDeploymentsSettings
-                    projectId={project.id}
-                    onUpdate={() => fetchProjectDetails(project.id)}
-                />
-
-                {/* Cron Jobs */}
-                <CronsSection
-                    projectId={project.id}
-                    onUpdate={() => fetchProjectDetails(project.id)}
-                />
-
-                {/* Notifications */}
-                <Card className="overflow-hidden p-0">
-                    <div className="p-6 flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-[var(--primary)]/10 flex items-center justify-center shrink-0">
-                            <Bell className="w-5 h-5 text-[var(--primary)]" />
-                        </div>
-                        <div>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Notifications</span>
-                            <h3 className="text-[14px] font-bold">Alert Preferences</h3>
-                        </div>
-                    </div>
-
-                    <Separator className="bg-[var(--border)]" />
-
-                    <div className="p-6 space-y-6">
-                        <SettingsToggle
-                            id="email-notifications"
-                            title="Email Notifications"
-                            description="Receive email notifications when a deployment succeeds or fails."
-                            checked={emailNotifications}
-                            onCheckedChange={(checked) => setProjectSettingsField('emailNotifications', checked)}
-                        />
-
-                        <div className="space-y-2">
-                            <Label htmlFor="webhook-url" className="text-[10px] font-bold">Webhook URL</Label>
-                            <Input
-                                id="webhook-url"
-                                type="text"
-                                value={webhookUrl}
-                                onChange={(e) => setProjectSettingsField('webhookUrl', e.target.value)}
-                                placeholder="HTTPS://DISCORD.COM/API/WEBHOOKS/..."
-                                className="placeholder:text-[12px] placeholder:font-bold placeholder:uppercase placeholder:tracking-wider"
+                    <Panel id="alerts">
+                        <PanelTitle>Alerts</PanelTitle>
+                        <form className="mt-6 grid gap-5" onSubmit={(e) => { e.preventDefault(); saveNotificationSettings(project.id); }}>
+                            <SettingsToggle
+                                id="email-notifications"
+                                title="Email"
+                                description="When a deploy goes live or fails."
+                                checked={emailNotifications}
+                                onCheckedChange={(checked) => setProjectSettingsField('emailNotifications', checked)}
                             />
-                            <p className="text-[13px] font-medium text-[var(--muted-foreground)]">
-                                Receive notifications when a build fails. Supports Discord, Slack, and other webhook-compatible services.
-                            </p>
-                        </div>
+                            <div className="grid gap-2">
+                                <Label htmlFor="webhook-url">Webhook</Label>
+                                <Input id="webhook-url" type="url" value={webhookUrl} onChange={(e) => setProjectSettingsField('webhookUrl', e.target.value)} placeholder="https://" />
+                                <p className="text-sm text-[var(--muted-foreground)]">Called when a build fails. Works with Slack and Discord.</p>
+                            </div>
+                            <Button type="submit" variant="secondary" loading={isSavingWebhook}>Save alerts</Button>
+                        </form>
+                    </Panel>
 
-                        <div className="flex justify-end pt-2">
-                            <MovingBorderButton
-                                onClick={() => saveNotificationSettings(project.id)}
-                                loading={savingWebhook}
-                                containerClassName="h-10 w-36"
-                                className="text-[10px] font-bold uppercase tracking-wider"
-                            >
-                                Save Preferences
-                            </MovingBorderButton>
+                    <Panel id="protection">
+                        <PanelTitle>Protection</PanelTitle>
+                        <div className="mt-6 grid gap-5">
+                            <SettingsToggle
+                                id="cloud-armor"
+                                title="Firewall"
+                                description="Google Cloud Armor blocks common attacks before they reach the app."
+                                checked={cloudArmorEnabled}
+                                onCheckedChange={(checked) => setProjectSettingsField('cloudArmorEnabled', checked)}
+                            />
+                            <Button variant="secondary" onClick={() => saveSecuritySettings(project.id)} loading={isSavingSecurity}>Save protection</Button>
                         </div>
-                    </div>
-                </Card>
+                    </Panel>
 
-                {/* Security */}
-                <Card className="overflow-hidden p-0">
-                    <div className="p-6 flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-[var(--primary)]/10 flex items-center justify-center shrink-0">
-                            <Shield className="w-5 h-5 text-[var(--primary)]" />
-                        </div>
-                        <div>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Security</span>
-                            <h3 className="text-[14px] font-bold">Safety & Protection</h3>
-                        </div>
-                    </div>
-
-                    <Separator className="bg-[var(--border)]" />
-
-                    <div className="p-6 space-y-6">
-                        <SettingsToggle
-                            id="cloud-armor"
-                            title="Cloud Armor WAF"
-                            description="Enable Google Cloud Armor Web Application Firewall to protect against DDoS and web attacks."
-                            checked={cloudArmorEnabled}
-                            onCheckedChange={(checked) => setProjectSettingsField('cloudArmorEnabled', checked)}
-                        />
-
-                        <div className="flex justify-end pt-2">
-                            <MovingBorderButton
-                                onClick={() => saveSecuritySettings(project.id)}
-                                loading={savingSecurity}
-                                containerClassName="h-10 w-44"
-                                className="text-[10px] font-bold uppercase tracking-wider"
-                            >
-                                Save Security Settings
-                            </MovingBorderButton>
-                        </div>
-                    </div>
-                </Card>
-
-                {/* Danger Zone */}
-                <Card className="border-[var(--error)]/30 bg-[var(--error)]/5 overflow-hidden p-0">
-                    <div className="p-6 flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-[var(--error)]/10 flex items-center justify-center shrink-0">
-                            <AlertTriangle className="w-5 h-5 text-[var(--error)]" />
-                        </div>
-                        <div>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--error)]">Danger Zone</span>
-                            <h3 className="text-[14px] font-bold text-[var(--error)]">Critical Actions</h3>
-                        </div>
-                    </div>
-
-                    <Separator className="bg-[var(--error)]/20" />
-
-                    <div className="p-6">
-                        <div className="flex items-center justify-between p-4 border border-[var(--error)]/20 rounded-lg bg-[var(--background)]">
-                        <div>
-                            <p className="text-[13px] font-bold text-[var(--error)]">Delete Project</p>
-                            <p className="text-[13px] font-medium text-[var(--muted-foreground)]">
-                                Permanently delete this project and all its deployments.
-                            </p>
-                        </div>
-                            <Button
-                                variant="ghost"
-                                onClick={() => setIsDeleteModalOpen(true)}
-                                className="text-[var(--error)] hover:bg-[var(--error)]/10 hover:text-[var(--error)] text-[10px] font-bold uppercase tracking-wider"
-                            >
-                                Delete Project
-                            </Button>
-                        </div>
-                    </div>
-                </Card>
+                    <Panel id="delete" tone="danger">
+                        <PanelTitle>Delete project</PanelTitle>
+                        <p className="mt-4 text-[var(--muted-foreground)]">Removes the project with its deploys, domains and variables. Your GitHub repo stays.</p>
+                        <Button variant="secondary" className="mt-6 w-full text-[var(--error)]" onClick={() => { setTypedName(''); setAskDelete(true); }}>Delete this project</Button>
+                    </Panel>
+                </div>
             </div>
 
             <ConfirmationModal
-                isOpen={isDeleteModalOpen}
-                onClose={() => setIsDeleteModalOpen(false)}
-                onConfirm={handleDeleteProject}
-                title="Delete Project"
+                isOpen={askDelete}
+                onClose={() => setAskDelete(false)}
+                onConfirm={handleDelete}
+                title={`Delete ${project.name}?`}
                 description={
-                    <span>
-                        Are you sure you want to delete <strong>{project.name}</strong>? This action cannot be undone and will permanently delete all deployments, domains, and environment variables associated with this project.
-                    </span>
+                    <div className="grid gap-4">
+                        <p>The app goes offline, and its deploys, domains and variables are deleted. This cannot be undone.</p>
+                        <label className="grid gap-2">
+                            <span>Type <strong className="font-mono text-[var(--foreground)]">{project.name}</strong> to confirm.</span>
+                            <Input data-autofocus value={typedName} onChange={(e) => setTypedName(e.target.value)} autoComplete="off" spellCheck={false} />
+                        </label>
+                    </div>
                 }
-                confirmText="Delete Project"
+                confirmText="Delete project"
                 variant="destructive"
                 loading={isDeleting}
+                confirmDisabled={typedName.trim() !== project.name}
             />
-        </div>
+        </PageBody>
     );
 }

@@ -1,116 +1,45 @@
-import { CheckCircle2, Circle, Loader2, XCircle, AlertCircle } from 'lucide-react';
-import type { Deployment } from '@/types';
+import { Check, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import type { Deployment } from '@/types';
 
-interface DeploymentTimelineProps {
-    deployment: Deployment;
-}
+const STEPS = [
+    { id: 'queued', label: 'Queued' },
+    { id: 'building', label: 'Building' },
+    { id: 'deploying', label: 'Deploying' },
+    { id: 'ready', label: 'Live' },
+];
 
-export function DeploymentTimeline({ deployment }: DeploymentTimelineProps) {
-    const steps = [
-        { id: 'queued', label: 'Queued' },
-        { id: 'building', label: 'Building' },
-        { id: 'deploying', label: 'Deploying' },
-        { id: 'ready', label: 'Ready' },
-    ];
+/** Where a deployment is between the push and going live. */
+export function DeploymentTimeline({ deployment }: { deployment: Deployment }) {
+    const stopped = deployment.status === 'error' || deployment.status === 'cancelled';
+    const current = STEPS.findIndex((step) => step.id === deployment.status);
 
-    const getStepStatus = (stepId: string, index: number) => {
-        const status = deployment.status;
-
-        // Handle Error/Cancelled state specially
-        if (status === 'error' || status === 'cancelled') {
-            return 'inactive';
-        }
-
-        // Exact match
-        if (status === stepId) return 'current';
-
-        // Past steps
-        const statusIndex = steps.findIndex(s => s.id === status);
-        if (statusIndex > index) return 'completed';
-
-        return 'inactive';
-    };
-
-    const isError = deployment.status === 'error';
-    const isCancelled = deployment.status === 'cancelled';
-    const currentIndex = steps.findIndex(s => s.id === deployment.status);
-
-    // Calculate progress width
-    let progressWidth = 0;
-    if (!isError && !isCancelled && currentIndex !== -1) {
-         progressWidth = (currentIndex / (steps.length - 1)) * 100;
+    if (stopped) {
+        return (
+            <div className={cn('flex items-start gap-3 rounded-2xl border px-4 py-3', deployment.status === 'error' ? 'border-[var(--error)]/35 bg-[var(--error-bg)] text-[var(--error)]' : 'border-[var(--border)] text-[var(--muted-foreground)]')}>
+                <X className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                <p className="min-w-0 break-words">
+                    {deployment.status === 'error' ? deployment.errorMessage || 'The deploy failed. The log below shows where it stopped.' : 'This deploy was cancelled.'}
+                </p>
+            </div>
+        );
     }
 
     return (
-        <div className="w-full py-4">
-            <div className="relative flex items-center justify-between">
-                {/* Connecting Line (Background) */}
-                <div className="absolute left-0 top-1/2 -translate-y-1/2 w-full h-0.5 bg-[var(--border)] -z-10"></div>
-
-                {/* Progress Line */}
-                {!isError && !isCancelled && currentIndex !== -1 && (
-                    <div
-                        className="absolute left-0 top-1/2 -translate-y-1/2 h-0.5 bg-[var(--primary)] -z-10 transition-all duration-500"
-                        style={{ width: `${progressWidth}%` }}
-                    ></div>
-                )}
-
-                {steps.map((step, index) => {
-                    const stepStatus = getStepStatus(step.id, index);
-
-                    let icon;
-                    let colorClass = "bg-[var(--card)] border-[var(--border)] text-[var(--muted-foreground)]";
-
-                    if (isError && step.id === 'ready') {
-                         icon = <XCircle className="w-5 h-5 text-[var(--error)]" />;
-                         colorClass = "bg-[var(--card)] border-[var(--error)] text-[var(--error)]";
-                    } else if (isCancelled && step.id === 'ready') {
-                         icon = <XCircle className="w-5 h-5 text-[var(--muted)]" />;
-                         colorClass = "bg-[var(--card)] border-[var(--muted)] text-[var(--muted)]";
-                    } else if (stepStatus === 'completed') {
-                        icon = <CheckCircle2 className="w-5 h-5 text-[var(--primary)]" />;
-                        colorClass = "bg-[var(--card)] border-[var(--primary)] text-[var(--primary)]";
-                    } else if (stepStatus === 'current') {
-                        if (step.id === 'ready') {
-                             icon = <CheckCircle2 className="w-5 h-5 text-[var(--success)]" />;
-                             colorClass = "bg-[var(--card)] border-[var(--success)] text-[var(--success)]";
-                        } else {
-                            icon = <Loader2 className="w-4 h-4 animate-spin text-[var(--primary)]" />;
-                            colorClass = "bg-[var(--card)] border-[var(--primary)] text-[var(--primary)]";
-                        }
-                    } else {
-                        icon = <Circle className="w-4 h-4" />;
-                    }
-
-                    return (
-                        <div key={step.id} className="flex flex-col items-center gap-2 bg-[var(--background)] px-2 z-10">
-                            <div className={cn("w-8 h-8 rounded-full border-2 flex items-center justify-center transition-colors", colorClass)}>
-                                {icon}
-                            </div>
-                            <span className={cn("text-[10px] font-bold uppercase tracking-wider transition-colors",
-                                stepStatus === 'current' || stepStatus === 'completed' ? 'text-[var(--foreground)]' : 'text-[var(--muted-foreground)]'
-                            )}>
-                                {step.label}
-                            </span>
-                        </div>
-                    );
-                })}
-            </div>
-
-             {/* Error Message Display */}
-             {isError && (
-                <div className="mt-4 p-3 rounded-lg bg-[var(--error-bg)] border border-[var(--error)]/20 flex items-start gap-2 text-[10px] font-bold text-[var(--error)]">
-                    <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-                    <p>{deployment.errorMessage || 'An unknown error occurred during deployment.'}</p>
-                </div>
-            )}
-             {isCancelled && (
-                <div className="mt-4 p-3 rounded-lg bg-[var(--muted)]/10 border border-[var(--border)] flex items-start gap-2 text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">
-                    <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-                    <p>Deployment was cancelled.</p>
-                </div>
-            )}
-        </div>
+        <ol className="grid grid-cols-4 gap-2">
+            {STEPS.map((step, index) => {
+                const done = index < current || deployment.status === 'ready';
+                const active = index === current && !done;
+                return (
+                    <li key={step.id} className="grid gap-2" aria-current={active ? 'step' : undefined}>
+                        <span className={cn('h-1.5 rounded-full bg-[var(--secondary)]', done && 'bg-[var(--success)]', active && 'animate-pulse-glow bg-[var(--warning)]')} />
+                        <span className={cn('flex items-center gap-1.5 text-sm', done || active ? 'font-semibold' : 'text-[var(--muted-foreground)]')}>
+                            {done && <Check className="h-3.5 w-3.5 text-[var(--success)]" aria-hidden="true" />}
+                            {step.label}
+                        </span>
+                    </li>
+                );
+            })}
+        </ol>
     );
 }

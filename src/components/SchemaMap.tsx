@@ -66,7 +66,7 @@ export function SchemaMap({ tables, columns, onTableClick }: SchemaMapProps) {
     }, [columns, tableNodes]);
 
     return (
-        <div className="w-full overflow-auto bg-[var(--muted)]/5 rounded-xl border border-[var(--border)] p-4 min-h-[500px] custom-scrollbar">
+        <div className="w-full overflow-auto bg-[var(--muted)]/5 rounded-[20px] border border-[var(--border)] p-4 min-h-[500px] custom-scrollbar">
             <svg
                 width={Math.max(...Object.values(tableNodes).map(n => n.x + n.width + 50))}
                 height={Math.max(...Object.values(tableNodes).map(n => n.y + n.height + 50))}
@@ -103,7 +103,7 @@ export function SchemaMap({ tables, columns, onTableClick }: SchemaMapProps) {
                                 fill="var(--background)"
                                 stroke="var(--border)"
                                 strokeWidth="1"
-                                className="group-hover:stroke-[var(--primary)] transition-colors shadow-sm"
+                                className="group-hover:stroke-[var(--primary)] transition-colors"
                             />
                             {/* Header */}
                             <rect
@@ -117,7 +117,7 @@ export function SchemaMap({ tables, columns, onTableClick }: SchemaMapProps) {
                             <text
                                 x="25"
                                 y="20"
-                                className="text-[10px] font-bold uppercase tracking-wider fill-[var(--foreground)]"
+                                className="text-sm font-semibold fill-[var(--foreground)]"
                             >
                                 {table.length > 20 ? table.substring(0, 17) + '...' : table}
                             </text>
@@ -129,8 +129,8 @@ export function SchemaMap({ tables, columns, onTableClick }: SchemaMapProps) {
                                         x="10"
                                         y="0"
                                         className={cn(
-                                            "text-[12px] font-mono",
-                                            col.isPrimary ? "fill-[var(--primary)] font-bold" : "fill-[var(--muted-foreground)]"
+                                            "text-sm font-mono",
+                                            col.isPrimary ? "fill-[var(--primary)] font-semibold" : "fill-[var(--muted-foreground)]"
                                         )}
                                     >
                                         {col.isPrimary && 'PK '}
@@ -141,7 +141,7 @@ export function SchemaMap({ tables, columns, onTableClick }: SchemaMapProps) {
                                         x={node.width - 10}
                                         y="0"
                                         textAnchor="end"
-                                        className="text-[10px] fill-[var(--muted-foreground)] opacity-50 uppercase font-bold tracking-wider"
+                                        className="text-xs fill-[var(--muted-foreground)] opacity-50 font-semibold"
                                     >
                                         {col.type}
                                     </text>

@@ -1,38 +1,56 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
-import {
-    Loader2,
-    Pause,
-    Play,
-    Trash2,
-    Copy,
-    Check,
-    ArrowDown,
-    Activity,
-    Wifi,
-    WifiOff,
-    Search,
-    X
-} from 'lucide-react';
-import * as React from 'react';
-import { parseLogEntry, type LogEntry } from '@/lib/logging/parser';
-import { Skeleton } from '@/components/ui/skeleton';
-import { Badge } from '@/components/ui/badge';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowDown, Check, Copy, Pause, Play, Search, Trash2, X } from 'lucide-react';
+import { toast } from 'sonner';
+import { Chip } from '@/components/kit';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SegmentedControl } from '@/components/ui/segmented-control';
+import { Skeleton } from '@/components/ui/skeleton';
+import { parseLogEntry, type LogEntry } from '@/lib/logging/parser';
 import { cn } from '@/lib/utils';
 
 interface LogViewerProps {
     projectId: string;
-    className?: string;
     revision?: string;
 }
 
 type LogTab = 'runtime' | 'system' | 'build';
 
-export function LogViewer({ projectId, className, revision }: LogViewerProps) {
+const LEVELS = [
+    { value: 'INFO', label: 'Info' },
+    { value: 'WARNING', label: 'Warning' },
+    { value: 'ERROR', label: 'Error' },
+];
+
+function levelColor(severity: string): string {
+    switch (severity?.toUpperCase()) {
+        case 'ERROR':
+        case 'CRITICAL':
+        case 'EMERGENCY':
+        case 'ALERT':
+            return 'text-[var(--error)]';
+        case 'WARNING':
+            return 'text-[var(--warning)]';
+        case 'INFO':
+        case 'NOTICE':
+            return 'text-[var(--info)]';
+        default:
+            return 'text-white/55';
+    }
+}
+
+function clock(isoString: string): string {
+    const date = new Date(isoString);
+    return Number.isNaN(date.getTime())
+        ? isoString
+        : date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3 });
+}
+
+const lineText = (log: LogEntry) => log.textPayload || (log.jsonPayload ? JSON.stringify(log.jsonPayload) : '');
+
+export function LogViewer({ projectId, revision }: LogViewerProps) {
     const [activeTab, setActiveTab] = useState<LogTab>('runtime');
     const [logs, setLogs] = useState<LogEntry[]>([]);
     const [isConnected, setIsConnected] = useState(false);
@@ -41,7 +59,6 @@ export function LogViewer({ projectId, className, revision }: LogViewerProps) {
     const [searchQuery, setSearchQuery] = useState('');
     const [severityFilter, setSeverityFilter] = useState<Set<string>>(new Set());
 
-    const logsEndRef = useRef<HTMLDivElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const [shouldAutoScroll, setShouldAutoScroll] = useState(true);
     const [isLoading, setIsLoading] = useState(true);
@@ -127,9 +144,8 @@ export function LogViewer({ projectId, className, revision }: LogViewerProps) {
 
     // Auto-scroll logic
     useEffect(() => {
-        if (shouldAutoScroll && logsEndRef.current) {
-            logsEndRef.current.scrollIntoView({ behavior: 'smooth' });
-        }
+        const box = containerRef.current;
+        if (shouldAutoScroll && box) box.scrollTop = box.scrollHeight;
     }, [logs, shouldAutoScroll]);
 
     const handleScroll = () => {
@@ -142,20 +158,15 @@ export function LogViewer({ projectId, className, revision }: LogViewerProps) {
 
     const clearLogs = () => setLogs([]);
 
-    const [isCopying, setIsCopying] = useState(false);
+    const [copied, setCopied] = useState(false);
     const copyLogs = async () => {
-        if (logs.length === 0) return;
-        setIsCopying(true);
-        const text = filteredLogs.map(log =>
-            `[${formatTimestamp(log.timestamp)}] ${log.severity.padEnd(7)} ${log.textPayload || (log.jsonPayload ? JSON.stringify(log.jsonPayload) : '')}`
-        ).join('\n');
-
+        const text = filteredLogs.map((log) => `[${clock(log.timestamp)}] ${log.severity.padEnd(7)} ${lineText(log)}`).join('\n');
         try {
             await navigator.clipboard.writeText(text);
-            setTimeout(() => setIsCopying(false), 2000);
-        } catch (err) {
-            console.error('Failed to copy logs:', err);
-            setIsCopying(false);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+        } catch {
+            toast.error('Could not copy the logs');
         }
     };
 
@@ -186,211 +197,97 @@ export function LogViewer({ projectId, className, revision }: LogViewerProps) {
         return true;
     });
 
-    const getSeverityColor = (severity: string) => {
-        switch (severity?.toUpperCase()) {
-            case 'ERROR':
-            case 'CRITICAL':
-            case 'EMERGENCY':
-            case 'ALERT':
-                return 'text-[var(--error)]';
-            case 'WARNING':
-                return 'text-[var(--warning)]';
-            case 'INFO':
-            case 'NOTICE':
-                return 'text-[var(--info)]';
-            case 'DEBUG':
-                return 'text-[var(--muted)]';
-            default:
-                return 'text-[var(--muted-foreground)]';
-        }
-    };
-
-    const formatTimestamp = (isoString: string) => {
-        try {
-            return new Date(isoString).toLocaleTimeString('en-US', {
-                hour12: false,
-                hour: '2-digit',
-                minute: '2-digit',
-                second: '2-digit',
-                fractionalSecondDigits: 3
-            }).toUpperCase();
-        } catch {
-            return isoString.toUpperCase();
-        }
-    };
+    const tool = 'gap-2 text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
 
     return (
-        <div className={cn("flex flex-col rounded-xl border border-[var(--border)] bg-[var(--card)] overflow-hidden shadow-sm", className)}>
-            {/* Header / Tabs */}
-            <div className="flex flex-col border-b border-[var(--border)] bg-[var(--muted)]/30">
-                <div className="flex items-center justify-between px-3 py-3">
-                    <SegmentedControl
-                        options={[
-                            { value: 'runtime', label: 'RUNTIME LOGS' },
-                            { value: 'system', label: 'SYSTEM LOGS' },
-                            { value: 'build', label: 'BUILD LOGS' },
-                        ]}
-                        value={activeTab}
-                        onChange={(v) => setActiveTab(v as LogTab)}
-                    />
+        <div className="grid gap-5">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+                <SegmentedControl
+                    options={[{ value: 'runtime', label: 'Runtime' }, { value: 'system', label: 'System' }, { value: 'build', label: 'Build' }]}
+                    value={activeTab}
+                    onChange={(value) => setActiveTab(value as LogTab)}
+                />
+                <Chip tone={isPaused ? 'warn' : isConnected ? 'live' : 'idle'} pulse={isConnected && !isPaused}>
+                    {isPaused ? 'Paused' : isConnected ? 'Live' : 'Not connected'}
+                </Chip>
+            </div>
 
-                    <Badge
-                        variant={isConnected ? 'success' : 'destructive'}
-                        className="text-[10px] font-bold uppercase tracking-wider py-0 px-2 h-5 gap-1.5"
-                    >
-                        {isConnected ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-                        {isConnected ? 'Connected' : 'Disconnected'}
-                    </Badge>
+            <div className="flex flex-wrap items-center gap-3">
+                <div className="relative min-w-52 flex-1">
+                    <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" aria-hidden="true" />
+                    <Input type="text" placeholder="Find in the logs" aria-label="Find in the logs" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="pl-11 pr-12" />
+                    {searchQuery && (
+                        <button type="button" onClick={() => setSearchQuery('')} aria-label="Clear search" className="absolute right-1.5 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
+                            <X className="h-4 w-4" />
+                        </button>
+                    )}
                 </div>
-
-                {/* Toolbar */}
-                <div className="flex items-center justify-between p-2 gap-2 border-t border-[var(--border)] bg-[var(--card)]">
-                    <div className="flex items-center gap-2 flex-1">
-                        <div className="relative flex-1 max-w-xs">
-                            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--muted-foreground)]" />
-                            <Input
-                                type="text"
-                                placeholder="FILTER LOGS..."
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                className="h-8 pl-8 pr-8 text-[10px] font-bold uppercase tracking-wider bg-[var(--muted)]/20 placeholder:text-[12px] placeholder:font-bold placeholder:uppercase placeholder:tracking-wider"
-                            />
-                            {searchQuery && (
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={() => setSearchQuery('')}
-                                    className="absolute right-1 top-1/2 -translate-y-1/2 h-6 w-6 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                                >
-                                    <X className="w-3.5 h-3.5" />
-                                </Button>
-                            )}
-                        </div>
-
-                        <div className="flex items-center gap-1">
-                            {['INFO', 'WARNING', 'ERROR'].map((sev) => (
-                                <Button
-                                    key={sev}
-                                    variant="ghost"
-                                    onClick={() => toggleSeverityFilter(sev)}
-                                    className={cn(
-                                        "h-7 px-2 py-0 text-[10px] font-bold uppercase tracking-wider border transition-all",
-                                        severityFilter.has(sev)
-                                            ? sev === 'ERROR' ? 'bg-[var(--error-bg)] text-[var(--error)] border-[var(--error)]/30 hover:bg-[var(--error-bg)]/80'
-                                            : sev === 'WARNING' ? 'bg-[var(--warning-bg)] text-[var(--warning)] border-[var(--warning)]/30 hover:bg-[var(--warning-bg)]/80'
-                                            : 'bg-[var(--info-bg)] text-[var(--info)] border-[var(--info)]/30 hover:bg-[var(--info-bg)]/80'
-                                            : 'bg-[var(--muted)]/10 text-[var(--muted-foreground)] border-transparent hover:bg-[var(--muted)]/20'
-                                    )}
-                                >
-                                    {sev}
-                                </Button>
-                            ))}
-                        </div>
-                    </div>
-
-                    <div className="flex items-center gap-1">
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={copyLogs}
-                            disabled={logs.length === 0}
-                            className="h-8 w-8 text-[var(--muted-foreground)]"
-                            title="Copy filtered logs"
-                        >
-                            {isCopying ? <Check className="w-4 h-4 text-[var(--success)]" /> : <Copy className="w-4 h-4" />}
-                        </Button>
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => setIsPaused(!isPaused)}
-                            className={cn(
-                                "h-8 w-8",
-                                isPaused
-                                    ? 'bg-[var(--warning-bg)] text-[var(--warning)] hover:bg-[var(--warning-bg)]'
-                                    : 'text-[var(--muted-foreground)]'
-                            )}
-                            title={isPaused ? "Resume auto-scroll" : "Pause auto-scroll"}
-                        >
-                            {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
-                        </Button>
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={clearLogs}
-                            className="h-8 w-8 text-[var(--muted-foreground)]"
-                            title="Clear logs"
-                        >
-                            <Trash2 className="w-4 h-4" />
-                        </Button>
-                    </div>
+                <div className="flex gap-2" role="group" aria-label="Show only">
+                    {LEVELS.map((level) => {
+                        const on = severityFilter.has(level.value);
+                        return (
+                            <button
+                                key={level.value}
+                                type="button"
+                                aria-pressed={on}
+                                onClick={() => toggleSeverityFilter(level.value)}
+                                className={cn('h-10 rounded-full border px-4 text-sm font-semibold transition-colors', on ? 'nav-active border-transparent' : 'border-[var(--border)] text-[var(--muted-foreground)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]')}
+                            >
+                                {level.label}
+                            </button>
+                        );
+                    })}
+                </div>
+                <div className="flex">
+                    <Button variant="ghost" size="sm" className={tool} onClick={() => setIsPaused(!isPaused)}>
+                        {isPaused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+                        {isPaused ? 'Resume' : 'Pause'}
+                    </Button>
+                    <Button variant="ghost" size="sm" className={tool} onClick={copyLogs} disabled={filteredLogs.length === 0}>
+                        {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                        {copied ? 'Copied' : 'Copy'}
+                    </Button>
+                    <Button variant="ghost" size="sm" className={tool} onClick={clearLogs} disabled={logs.length === 0}>
+                        <Trash2 className="h-4 w-4" />
+                        Clear
+                    </Button>
                 </div>
             </div>
 
-            {/* Error Message */}
-            {error && (
-                <div className="bg-[var(--error-bg)] text-[var(--error)] px-4 py-2 text-[10px] font-bold uppercase tracking-wider border-b border-[var(--error)]/20 flex items-center gap-2">
-                    <Activity className="w-4 h-4" />
-                    Error: {error}
+            {error && <p role="alert" className="rounded-2xl border border-[var(--error)]/35 bg-[var(--error-bg)] px-5 py-3 text-[var(--error)]">{error}</p>}
+
+            <div className="on-dark relative overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--terminal-bg)] text-[var(--foreground)]">
+                <div
+                    ref={containerRef}
+                    onScroll={handleScroll}
+                    tabIndex={0}
+                    role="log"
+                    aria-label="Logs"
+                    className="h-[60vh] min-h-[360px] overflow-y-auto p-4 font-mono text-[0.8125rem] leading-[1.75] sm:p-6"
+                >
+                    {logs.length === 0 && isLoading && (
+                        <div className="grid gap-3 pt-1" aria-label="Connecting">
+                            {[60, 85, 50, 75, 65].map((width) => <Skeleton key={width} className="h-3" style={{ width: `${width}%` }} />)}
+                        </div>
+                    )}
+                    {logs.length === 0 && !isLoading && (
+                        <p className="text-[var(--muted-foreground)]">
+                            {isConnected ? 'Connected. New lines will appear here.' : 'Not connected. The page keeps trying by itself.'}
+                        </p>
+                    )}
+                    {logs.length > 0 && filteredLogs.length === 0 && <p className="text-[var(--muted-foreground)]">No line matches this filter.</p>}
+                    {filteredLogs.map((log, index) => (
+                        <div key={log.insertId || index} className="grid grid-cols-[auto_1fr] gap-x-4 sm:grid-cols-[100px_76px_minmax(0,1fr)]">
+                            <span className="text-white/50">{clock(log.timestamp)}</span>
+                            <span className={levelColor(log.severity)}>{log.severity.charAt(0) + log.severity.slice(1).toLowerCase()}</span>
+                            <span className="col-span-2 min-w-0 whitespace-pre-wrap break-words text-white/85 sm:col-span-1">{lineText(log)}</span>
+                        </div>
+                    ))}
                 </div>
-            )}
-
-            {/* Logs Area */}
-            <div
-                ref={containerRef}
-                onScroll={handleScroll}
-                className="flex-1 h-[400px] overflow-y-auto p-4 bg-[var(--terminal-bg)] text-[var(--terminal-foreground)] font-mono text-[12px] font-bold leading-relaxed relative"
-            >
-                {logs.length === 0 && isLoading ? (
-                    <div className="space-y-2 p-2">
-                        {[1, 2, 3, 4, 5].map((i) => (
-                            <div key={i} className="flex gap-4">
-                                <Skeleton className="h-4 w-24 bg-[var(--terminal-foreground)]/5" />
-                                <Skeleton className="h-4 w-16 bg-[var(--terminal-foreground)]/5" />
-                                <Skeleton className="h-4 w-full bg-[var(--terminal-foreground)]/5" />
-                            </div>
-                        ))}
-                    </div>
-                ) : logs.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center h-full text-[var(--muted-foreground)] gap-2">
-                        {isConnected ? (
-                            <>
-                                <Loader2 className="w-6 h-6 animate-spin opacity-50" />
-                                <p>Waiting for logs...</p>
-                            </>
-                        ) : (
-                            <p>No logs available</p>
-                        )}
-                    </div>
-                ) : (
-                    <div className="flex flex-col">
-                        {filteredLogs.map((log, index) => (
-                            <div key={log.insertId || index} className="flex items-start gap-4 hover:bg-[var(--terminal-foreground)]/5 px-1 py-0.5 rounded -mx-1 group transition-colors">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)] shrink-0 select-none w-[110px] opacity-70 group-hover:opacity-100 transition-opacity pt-0.5">
-                                    {formatTimestamp(log.timestamp)}
-                                </span>
-                                <span className={`text-[10px] font-bold uppercase tracking-wider shrink-0 w-[70px] select-none pt-0.5 ${getSeverityColor(log.severity)}`}>
-                                    {log.severity}
-                                </span>
-                                <span className="text-[var(--muted)] break-all whitespace-pre-wrap flex-1 text-[10px] font-bold">
-                                    {log.textPayload || (log.jsonPayload ? JSON.stringify(log.jsonPayload) : '')}
-                                </span>
-                            </div>
-                        ))}
-                    </div>
-                )}
-                <div ref={logsEndRef} />
-
-                {/* Scroll to bottom button */}
                 {!shouldAutoScroll && logs.length > 0 && (
-                    <Button
-                        size="icon"
-                        onClick={() => {
-                            setShouldAutoScroll(true);
-                            logsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-                        }}
-                        className="absolute bottom-4 right-4 rounded-full shadow-lg z-10"
-                    >
-                        <ArrowDown className="w-4 h-4" />
+                    <Button size="sm" className="absolute bottom-4 right-4 gap-2" onClick={() => setShouldAutoScroll(true)}>
+                        <ArrowDown className="h-4 w-4" />
+                        Newest
                     </Button>
                 )}
             </div>

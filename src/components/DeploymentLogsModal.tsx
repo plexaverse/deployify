@@ -1,14 +1,12 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { X, Terminal } from 'lucide-react';
-import { DeploymentTimeline } from '@/components/DeploymentTimeline';
+import { useCallback, useEffect, useState } from 'react';
 import { BuildLogViewer } from '@/components/BuildLogViewer';
-import type { Deployment } from '@/types';
-import { Portal } from '@/components/ui/portal';
-import { Card } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
+import { DeploymentTimeline } from '@/components/DeploymentTimeline';
 import { StatusBadge } from '@/components/StatusBadge';
+import { Modal } from '@/components/ui/modal';
+import { commitTitle, shortSha } from '@/lib/deployment-view';
+import type { Deployment } from '@/types';
 
 interface DeploymentLogsModalProps {
     deployment: Deployment;
@@ -63,52 +61,24 @@ export function DeploymentLogsModal({ deployment, isOpen, onClose }: DeploymentL
         };
     }, [isOpen, deployment.id, deployment.projectId, deployment.status, fetchLogs]);
 
-    if (!isOpen) return null;
-
     return (
-        <Portal>
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">
-                <Card className="w-full max-w-5xl h-[85vh] p-0 overflow-hidden animate-fade-in shadow-2xl flex flex-col">
-                    {/* Header */}
-                    <div className="flex items-center justify-between p-6 border-b border-[var(--border)] bg-[var(--background)] shrink-0">
-                        <div className="flex items-center gap-4">
-                            <div className="w-10 h-10 rounded-xl bg-[var(--primary)]/10 flex items-center justify-center shrink-0">
-                                <Terminal className="w-5 h-5 text-[var(--primary)]" />
-                            </div>
-                            <div className="space-y-0.5">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Runtime Diagnostics</span>
-                                <div className="flex items-center gap-3">
-                                    <h3 className="text-[14px] font-bold tracking-tight text-[var(--foreground)]">Build Logs</h3>
-                                    <StatusBadge status={deployment.status} />
-                                </div>
-                            </div>
-                        </div>
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={onClose}
-                            className="h-8 w-8 rounded-full"
-                        >
-                            <X className="w-5 h-5" />
-                        </Button>
-                    </div>
-
-                    {/* Timeline */}
-                    <div className="px-6 py-4 border-b border-[var(--border)] bg-[var(--background)] shrink-0">
-                        <DeploymentTimeline deployment={deployment} />
-                    </div>
-
-                    {/* Content */}
-                    <div className="flex-1 overflow-hidden bg-[var(--terminal-bg)] relative">
-                        <BuildLogViewer
-                            logs={logs}
-                            loading={loading && !logs}
-                            error={error}
-                            onRetry={() => fetchLogs()}
-                        />
-                    </div>
-                </Card>
-            </div>
-        </Portal>
+        <Modal
+            isOpen={isOpen}
+            onClose={onClose}
+            size="xl"
+            title="Build log"
+            lead={
+                <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <StatusBadge status={deployment.status} />
+                    <span className="min-w-0 truncate">{commitTitle(deployment)}</span>
+                    <span className="font-mono text-sm">{shortSha(deployment)}</span>
+                </span>
+            }
+            className="h-[88vh]"
+            bodyClassName="flex flex-col gap-5 overflow-hidden"
+        >
+            <DeploymentTimeline deployment={deployment} />
+            <BuildLogViewer logs={logs} status={deployment.status} loading={loading && !logs} error={error} onRetry={() => fetchLogs()} />
+        </Modal>
     );
 }

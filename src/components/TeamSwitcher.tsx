@@ -1,134 +1,140 @@
-import { useEffect, useRef, useState } from 'react';
+'use client';
+
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useTheme } from 'next-themes';
+import { Check, ChevronsUpDown, LogOut, Plus } from 'lucide-react';
 import { useTeam } from '@/contexts/TeamContext';
-import { Check, ChevronsUpDown, User, Users, Plus } from 'lucide-react';
 import { useStore } from '@/store';
 import { CreateTeamModal } from '@/components/CreateTeamModal';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Skeleton } from '@/components/ui/skeleton';
-import { cn } from '@/lib/utils';
+import type { Session } from '@/types';
 
-export function TeamSwitcher() {
+const PLAN: Record<string, string> = { free: 'Free plan', pro: 'Pro plan', team: 'Team plan', enterprise: 'Enterprise plan' };
+const noSubscription = () => () => {};
+
+function Face({ name, src }: { name: string; src?: string | null }) {
+    return (
+        <Avatar className="h-9 w-9 bg-[#b8b0ff]">
+            {src && <AvatarImage src={src} alt="" />}
+            <AvatarFallback className="bg-[#b8b0ff] font-display text-base font-extrabold text-[#0b0830]">
+                {name.charAt(0).toUpperCase()}
+            </AvatarFallback>
+        </Avatar>
+    );
+}
+
+/** The card at the bottom of the sidebar: which team is open, and everything about the account. */
+export function TeamSwitcher({ session }: { session: Session }) {
     const { activeTeam, setActiveTeam, teams, isLoading } = useTeam();
     const { isTeamSwitcherOpen, setTeamSwitcherOpen, toggleTeamSwitcher } = useStore();
+    const { resolvedTheme, setTheme } = useTheme();
+    const mounted = useSyncExternalStore(noSubscription, () => true, () => false);
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
     const containerRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
-        const handleClickOutside = (event: MouseEvent) => {
-            if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-                setTeamSwitcherOpen(false);
-            }
+        if (!isTeamSwitcherOpen) return;
+        const onPointer = (event: MouseEvent) => {
+            if (!containerRef.current?.contains(event.target as Node)) setTeamSwitcherOpen(false);
         };
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setTeamSwitcherOpen(false);
+        };
+        document.addEventListener('mousedown', onPointer);
+        document.addEventListener('keydown', onKey);
+        return () => {
+            document.removeEventListener('mousedown', onPointer);
+            document.removeEventListener('keydown', onKey);
+        };
+    }, [isTeamSwitcherOpen, setTeamSwitcherOpen]);
 
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [setTeamSwitcherOpen]);
+    if (isLoading) return <Skeleton className="h-[62px] w-full shrink-0" />;
 
-    if (isLoading) {
-        return <Skeleton className="h-10 w-full mb-4" />;
-    }
+    const personName = session.user.name || session.user.githubUsername;
+    const personalPlan = PLAN[session.user.subscription?.tier || 'free'];
+    const rows = [
+        { id: null, name: 'Personal', src: session.user.avatarUrl, plan: personalPlan, open: () => setActiveTeam(null) },
+        ...teams.map((team) => ({
+            id: team.id as string | null,
+            name: team.name,
+            src: team.avatarUrl,
+            plan: team.subscription ? PLAN[team.subscription.tier] : 'Team',
+            open: () => setActiveTeam(team),
+        })),
+    ];
+    const current = rows.find((row) => row.id === (activeTeam?.id ?? null)) || rows[0];
 
     return (
-        <>
-            <div className="relative mb-4" ref={containerRef}>
-                <button
-                    onClick={toggleTeamSwitcher}
-                    className="flex items-center justify-between w-full p-2.5 text-[10px] font-bold uppercase tracking-wider border border-[var(--border)] rounded-xl hover:bg-[var(--card-hover)] transition-all duration-200 hover:shadow-sm"
-                >
-                    <div className="flex items-center gap-3 overflow-hidden">
-                        <Avatar className={cn("h-7 w-7 rounded-lg", activeTeam ? "bg-[var(--info-bg)]" : "bg-[var(--primary)]/10")}>
-                            {activeTeam ? (
-                                <>
-                                    <AvatarImage src={activeTeam.avatarUrl || undefined} alt={activeTeam.name} />
-                                    <AvatarFallback className="rounded-lg bg-[var(--info-bg)] text-[var(--info)]">
-                                        <Users className="w-4 h-4" />
-                                    </AvatarFallback>
-                                </>
-                            ) : (
-                                <AvatarFallback className="rounded-lg bg-[var(--primary)]/10 text-[var(--primary)]">
-                                    <User className="w-4 h-4" />
-                                </AvatarFallback>
-                            )}
-                        </Avatar>
-                        <div className="flex flex-col items-start min-w-0 text-[10px] font-bold uppercase tracking-wider">
-                            <span className="text-[var(--muted-foreground)] leading-none mb-1">Workspace</span>
-                            <span className="truncate leading-tight">
-                                {activeTeam ? activeTeam.name : 'Personal'}
+        <div className="relative shrink-0" ref={containerRef}>
+            {isTeamSwitcherOpen && (
+                <div className="absolute inset-x-0 bottom-full z-50 mb-2 max-h-[70vh] overflow-y-auto rounded-3xl border border-[var(--border)] bg-[var(--popover)] p-2 shadow-[var(--shadow-lg)]">
+                    {rows.map((row) => (
+                        <button
+                            key={row.id ?? 'personal'}
+                            type="button"
+                            onClick={() => {
+                                row.open();
+                                setTeamSwitcherOpen(false);
+                            }}
+                            className="flex min-h-11 w-full items-center gap-3 rounded-2xl px-3 py-2 text-left hover:bg-[var(--secondary)]"
+                        >
+                            <span className="min-w-0 flex-1">
+                                <span className="block truncate text-[0.9375rem] font-semibold">{row.name}</span>
+                                <span className="block truncate text-xs text-[var(--muted-foreground)]">{row.plan}</span>
                             </span>
-                        </div>
-                    </div>
-                    <ChevronsUpDown className="w-4 h-4 text-[var(--muted-foreground)] ml-2 flex-shrink-0" />
-                </button>
+                            {row.id === current.id && <Check className="h-4 w-4 text-[var(--primary)]" aria-label="Open now" />}
+                        </button>
+                    ))}
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setIsCreateModalOpen(true);
+                            setTeamSwitcherOpen(false);
+                        }}
+                        className="flex min-h-11 w-full items-center gap-2 rounded-2xl px-3 text-left text-[0.9375rem] font-semibold text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
+                    >
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        New team
+                    </button>
 
-                {isTeamSwitcherOpen && (
-                    <div className="absolute top-full left-0 right-0 z-50 mt-2 bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 p-1.5 space-y-1">
-                        <div>
-                            <button
-                                onClick={() => {
-                                    setActiveTeam(null);
-                                    setTeamSwitcherOpen(false);
-                                }}
-                                className="flex items-center w-full gap-3 p-2 text-[10px] font-bold uppercase tracking-wider rounded-lg hover:bg-[var(--card-hover)] transition-colors"
-                            >
-                                <Avatar className="h-6 w-6 rounded-md bg-[var(--primary)]/10">
-                                    <AvatarFallback className="rounded-md bg-[var(--primary)]/10 text-[var(--primary)]">
-                                        <User className="w-3.5 h-3.5" />
-                                    </AvatarFallback>
-                                </Avatar>
-                                <span className="flex-1 text-left">Personal Workspace</span>
-                                {!activeTeam && <Check className="w-4 h-4 text-[var(--primary)]" />}
-                            </button>
-                        </div>
+                    <div className="my-2 h-px bg-[var(--border)]" />
 
-                        {teams.length > 0 && (
-                            <div className="pt-1.5 border-t border-[var(--border)] space-y-1">
-                                <div className="px-2 pb-1.5 text-[10px] font-bold text-[var(--muted-foreground)] uppercase tracking-wider">Teams</div>
-                                {teams.map((team) => (
-                                    <button
-                                        key={team.id}
-                                        onClick={() => {
-                                            setActiveTeam(team);
-                                            setTeamSwitcherOpen(false);
-                                        }}
-                                        className="flex items-center w-full gap-3 p-2 text-[10px] font-bold uppercase tracking-wider rounded-lg hover:bg-[var(--card-hover)] transition-colors"
-                                    >
-                                        <Avatar className="h-6 w-6 rounded-md bg-[var(--info-bg)]">
-                                            <AvatarImage src={team.avatarUrl || undefined} alt={team.name} />
-                                            <AvatarFallback className="rounded-md bg-[var(--info-bg)] text-[var(--info)]">
-                                                <Users className="w-3.5 h-3.5" />
-                                            </AvatarFallback>
-                                        </Avatar>
-                                        <span className="flex-1 text-left truncate">{team.name}</span>
-                                        {activeTeam?.id === team.id && (
-                                            <Check className="w-4 h-4 text-[var(--primary)]" />
-                                        )}
-                                    </button>
-                                ))}
-                            </div>
-                        )}
+                    {mounted && (
+                        <SegmentedControl
+                            className="w-full"
+                            options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }]}
+                            value={resolvedTheme === 'light' ? 'light' : 'dark'}
+                            onChange={setTheme}
+                        />
+                    )}
+                    <p className="truncate px-3 pb-1 pt-3 text-xs text-[var(--muted-foreground)]">{personName} · @{session.user.githubUsername}</p>
+                    <a
+                        href="/api/auth/logout"
+                        className="flex min-h-11 items-center gap-2 rounded-2xl px-3 text-[0.9375rem] font-semibold text-[var(--muted-foreground)] hover:bg-[var(--error-bg)] hover:text-[var(--error)]"
+                    >
+                        <LogOut className="h-4 w-4" aria-hidden="true" />
+                        Sign out
+                    </a>
+                </div>
+            )}
 
-                        <div className="pt-1.5 border-t border-[var(--border)]">
-                            <button
-                                onClick={() => {
-                                    setIsCreateModalOpen(true);
-                                    setTeamSwitcherOpen(false);
-                                }}
-                                className="flex items-center w-full gap-3 p-2 text-[10px] font-bold uppercase tracking-wider rounded-lg hover:bg-[var(--card-hover)] transition-colors text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                            >
-                                <div className="flex items-center justify-center w-6 h-6 rounded-md border border-dashed border-[var(--border)]">
-                                    <Plus className="w-4 h-4" />
-                                </div>
-                                <span className="flex-1 text-left">Create Team</span>
-                            </button>
-                        </div>
-                    </div>
-                )}
-            </div>
+            <button
+                type="button"
+                onClick={toggleTeamSwitcher}
+                aria-expanded={isTeamSwitcherOpen}
+                className="flex w-full items-center gap-3 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-3 text-left transition-colors hover:border-[var(--border-hover)]"
+            >
+                <Face name={current.id ? current.name : personName} src={current.src} />
+                <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[0.9375rem] font-bold">{current.name}</span>
+                    <span className="block truncate font-mono text-xs text-[var(--muted-foreground)]">{current.plan}</span>
+                </span>
+                <ChevronsUpDown className="h-4 w-4 shrink-0 text-[var(--muted-foreground)]" aria-hidden="true" />
+            </button>
 
-            <CreateTeamModal
-                isOpen={isCreateModalOpen}
-                onClose={() => setIsCreateModalOpen(false)}
-            />
-        </>
+            <CreateTeamModal isOpen={isCreateModalOpen} onClose={() => setIsCreateModalOpen(false)} />
+        </div>
     );
 }

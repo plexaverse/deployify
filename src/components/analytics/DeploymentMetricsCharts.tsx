@@ -1,188 +1,76 @@
 'use client';
 
-import {
-    BarChart,
-    Bar,
-    LineChart,
-    Line,
-    XAxis,
-    YAxis,
-    CartesianGrid,
-    Tooltip,
-    ResponsiveContainer
-} from 'recharts';
-import type { Deployment, TooltipEntry } from '@/types';
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { AXIS, ChartTooltip, shortDate } from '@/components/analytics/ChartTooltip';
+import { Panel, PanelTitle } from '@/components/kit';
+import { commitTitle } from '@/lib/deployment-view';
 import { formatDuration } from '@/lib/utils';
-import { Card } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
-import { Clock, Zap } from 'lucide-react';
+import type { Deployment } from '@/types';
 
-interface DeploymentMetricsChartsProps {
-    deployments: Deployment[];
+/** Build time and speed score of the last deploys, oldest on the left. */
+/** Up to five even steps that read well as minutes and seconds. */
+function durationTicks(longest: number): number[] {
+    const step = [5, 15, 30, 60, 120, 300, 600, 900].find((s) => longest <= s * 4) ?? Math.ceil(longest / 4 / 600) * 600;
+    return Array.from({ length: Math.max(1, Math.ceil(longest / step)) + 1 }, (_, i) => i * step);
 }
 
-const CustomTooltip = ({ active, payload, label }: { active?: boolean; payload?: TooltipEntry[]; label?: string }) => {
-    if (active && payload && payload.length && label) {
-        return (
-            <div className="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3 shadow-xl">
-                <p className="text-[13px] font-medium text-[var(--muted-foreground)] mb-2">
-                    {new Date(label).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase()}
-                </p>
-                 {payload.map((entry: TooltipEntry, index: number) => (
-                    <div key={index} className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider">
-                         <div className="w-2 h-2 rounded-full" style={{ backgroundColor: entry.color }} />
-                        <span className="text-[var(--muted-foreground)]">{entry.name}:</span>
-                        <span className="font-mono font-bold text-[var(--foreground)]">
-                            {entry.name === 'Duration' ? formatDuration(Number(entry.value) * 1000) : entry.value}
-                        </span>
-                    </div>
-                ))}
-                {payload[0] && !!payload[0].payload.commit && (
-                     <div className="mt-2 text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] border-t border-[var(--border)] pt-2 max-w-[200px] truncate">
-                         Commit: {payload[0].payload.commit as string}
-                     </div>
-                )}
-            </div>
-        );
-    }
-    return null;
-};
-
-export function DeploymentMetricsCharts({ deployments }: DeploymentMetricsChartsProps) {
-    // Process data for charts
-    // We want to show chronological order
-    const data = [...deployments]
-        .filter(d => d.status === 'ready' && d.buildDurationMs)
-        .reverse() // deployments come in desc order (newest first), reverse for chronological (oldest first)
-        .map(d => ({
-            id: d.id.substring(0, 8), // Short ID for label
-            date: new Date(d.createdAt).toLocaleDateString('en-US'), // Use fixed locale for hydration stability
-            duration: d.buildDurationMs ? Math.round(d.buildDurationMs / 1000) : 0, // in seconds
-            score: d.performanceMetrics?.performanceScore ? Math.round(d.performanceMetrics.performanceScore * 100) : null,
-            commit: d.gitCommitMessage
+export function DeploymentMetricsCharts({ deployments }: { deployments: Deployment[] }) {
+    const rows = deployments
+        .filter((d) => d.status === 'ready' && d.buildDurationMs)
+        .slice(0, 20)
+        .reverse()
+        .map((d) => ({
+            id: d.id,
+            date: new Date(d.createdAt).toISOString(),
+            seconds: Math.round(d.buildDurationMs! / 1000),
+            score: d.performanceMetrics ? Math.round(d.performanceMetrics.performanceScore * 100) : null,
+            commit: commitTitle(d),
         }));
+    const scored = rows.filter((row) => row.score !== null);
 
-    if (data.length === 0) {
-        return (
-            <Card className="overflow-hidden p-0 border-dashed bg-[var(--muted)]/5">
-                <div className="p-8 text-center flex flex-col items-center">
-                     <div className="w-12 h-12 rounded-2xl bg-[var(--background)] border border-[var(--border)] flex items-center justify-center mb-6 shadow-sm">
-                        <Zap className="w-6 h-6 text-[var(--muted-foreground)] opacity-50" />
-                     </div>
-                     <h3 className="text-[14px] font-bold mb-2 tracking-tight">No Deployment Metrics</h3>
-                     <p className="text-[13px] font-medium text-[var(--muted-foreground)] max-w-xs mx-auto leading-relaxed">
-                         Successful production deployments are required to generate performance and build history.
-                     </p>
-                </div>
-            </Card>
-        );
-    }
+    if (rows.length < 2) return null;
+
+    const title = (label: string, row: Record<string, unknown>) => (
+        <>
+            <span className="block truncate font-semibold text-[var(--foreground)]">{String(row.commit)}</span>
+            {shortDate(label)}
+        </>
+    );
+
+    const ticks = durationTicks(Math.max(...rows.map((row) => row.seconds)));
 
     return (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Build Duration Chart */}
-            <Card className="overflow-hidden p-0">
-                <div className="p-6 flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-[var(--primary)]/10 flex items-center justify-center shrink-0">
-                        <Clock className="w-5 h-5 text-[var(--primary)]" />
-                    </div>
-                    <div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Build Efficiency</span>
-                        <h3 className="text-[14px] font-bold">Build Duration History</h3>
-                    </div>
+        <div className={scored.length > 1 ? 'grid gap-5 md:grid-cols-2' : 'grid gap-5'}>
+            <Panel>
+                <PanelTitle sub={`Last ${rows.length} that went live`}>Build time</PanelTitle>
+                <div className="mt-6 h-[220px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={rows} margin={{ top: 8, right: 0, bottom: 0, left: -18 }} barCategoryGap={2}>
+                            <CartesianGrid stroke="var(--border)" vertical={false} />
+                            <XAxis dataKey="date" {...AXIS} tickFormatter={shortDate} minTickGap={24} dy={8} />
+                            <YAxis {...AXIS} width={64} ticks={ticks} domain={[0, ticks[ticks.length - 1]]} tickFormatter={(value) => (value < 60 ? `${value}s` : `${Math.floor(value / 60)}m${value % 60 ? ` ${value % 60}s` : ''}`)} />
+                            <Tooltip content={<ChartTooltip title={title} format={(value) => formatDuration(value * 1000)} />} cursor={{ fill: 'var(--secondary)' }} />
+                            <Bar dataKey="seconds" name="Build time" fill="var(--chart-1)" radius={[4, 4, 0, 0]} maxBarSize={22} />
+                        </BarChart>
+                    </ResponsiveContainer>
                 </div>
-                <Separator className="bg-[var(--border)]" />
-                <div className="p-6">
-                    <div className="h-[300px] w-full">
+            </Panel>
+            {scored.length > 1 && (
+                <Panel>
+                    <PanelTitle sub="Out of 100, measured after each deploy">Performance score</PanelTitle>
+                    <div className="mt-6 h-[220px]">
                         <ResponsiveContainer width="100%" height="100%">
-                            <BarChart data={data}>
-                                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} opacity={0.4} />
-                                <XAxis
-                                    dataKey="date"
-                                    stroke="var(--muted-foreground)"
-                                    fontSize={10}
-                                    tickLine={false}
-                                    axisLine={false}
-                                    dy={10}
-                                    tickFormatter={(value) => {
-                                        const date = new Date(value);
-                                        return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toUpperCase();
-                                    }}
-                                />
-                                <YAxis
-                                    stroke="var(--muted-foreground)"
-                                    fontSize={10}
-                                    tickLine={false}
-                                    axisLine={false}
-                                    tickFormatter={(val) => `${val}s`}
-                                    dx={-10}
-                                />
-                                <Tooltip content={<CustomTooltip />} cursor={{ fill: 'var(--muted)', opacity: 0.1 }} />
-                                <Bar
-                                    dataKey="duration"
-                                    name="Duration"
-                                    fill="var(--primary)"
-                                    radius={[4, 4, 0, 0]}
-                                />
-                            </BarChart>
-                        </ResponsiveContainer>
-                    </div>
-                </div>
-            </Card>
-
-            {/* Performance Score Chart */}
-            <Card className="overflow-hidden p-0">
-                <div className="p-6 flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-[var(--success)]/10 flex items-center justify-center shrink-0">
-                        <Zap className="w-5 h-5 text-[var(--success)]" />
-                    </div>
-                    <div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Optimization Score</span>
-                        <h3 className="text-[14px] font-bold">Performance Score History</h3>
-                    </div>
-                </div>
-                <Separator className="bg-[var(--border)]" />
-                <div className="p-6">
-                    <div className="h-[300px] w-full">
-                        <ResponsiveContainer width="100%" height="100%">
-                            <LineChart data={data}>
-                                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} opacity={0.4} />
-                                <XAxis
-                                    dataKey="date"
-                                    stroke="var(--muted-foreground)"
-                                    fontSize={10}
-                                    tickLine={false}
-                                    axisLine={false}
-                                    dy={10}
-                                    tickFormatter={(value) => {
-                                        const date = new Date(value);
-                                        return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toUpperCase();
-                                    }}
-                                />
-                                <YAxis
-                                    stroke="var(--muted-foreground)"
-                                    fontSize={10}
-                                    tickLine={false}
-                                    axisLine={false}
-                                    domain={[0, 100]}
-                                    dx={-10}
-                                />
-                                <Tooltip content={<CustomTooltip />} cursor={{ stroke: 'var(--muted-foreground)', strokeWidth: 1, strokeDasharray: '4 4' }} />
-                                <Line
-                                    type="monotone"
-                                    dataKey="score"
-                                    name="Score"
-                                    stroke="var(--success)"
-                                    strokeWidth={2}
-                                    dot={{ fill: 'var(--success)', r: 4 }}
-                                    activeDot={{ r: 6 }}
-                                    connectNulls
-                                />
+                            <LineChart data={scored} margin={{ top: 8, right: 8, bottom: 0, left: -18 }}>
+                                <CartesianGrid stroke="var(--border)" vertical={false} />
+                                <XAxis dataKey="date" {...AXIS} tickFormatter={shortDate} minTickGap={24} dy={8} />
+                                <YAxis {...AXIS} domain={[0, 100]} width={56} />
+                                <Tooltip content={<ChartTooltip title={title} />} cursor={{ stroke: 'var(--border-hover)' }} />
+                                <Line type="monotone" dataKey="score" name="Score" stroke="var(--chart-2)" strokeWidth={2} dot={{ r: 4, fill: 'var(--chart-2)', strokeWidth: 0 }} activeDot={{ r: 6 }} />
                             </LineChart>
                         </ResponsiveContainer>
                     </div>
-                </div>
-            </Card>
+                </Panel>
+            )}
         </div>
     );
 }

@@ -1,16 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { Plus, Trash2, GitBranch } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { useStore } from '@/store';
-import { Card } from '@/components/ui/card';
+import { Panel, PanelTitle } from '@/components/kit';
 import { Button } from '@/components/ui/button';
-import { Button as MovingBorderButton } from '@/components/ui/moving-border';
 import { Input } from '@/components/ui/input';
 import { SegmentedControl } from '@/components/ui/segmented-control';
-import { EmptyState } from '@/components/EmptyState';
-import { Separator } from '@/components/ui/separator';
+import { useStore } from '@/store';
 
 interface BranchEnvironments {
     branch: string;
@@ -102,88 +99,34 @@ export function BranchDeploymentsSettings({
     };
 
     return (
-        <Card className="overflow-hidden p-0">
-            <div className="p-6 flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[var(--primary)]/10 flex items-center justify-center shrink-0">
-                    <GitBranch className="w-5 h-5 text-[var(--primary)]" />
-                </div>
-                <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Automation</span>
-                    <h3 className="text-[14px] font-bold">Branch Deployments</h3>
-                </div>
-            </div>
-
-            <Separator className="bg-[var(--border)]" />
-
-            <div className="p-6 space-y-6">
-                <div className="flex gap-2">
-                    <Input
-                        type="text"
-                        value={newBranch}
-                        onChange={(e) => setNewBranch(e.target.value)}
-                        placeholder="E.G., STAGING, DEVELOP"
-                        className="flex-1 placeholder:text-[12px] placeholder:font-bold placeholder:uppercase placeholder:tracking-wider"
-                        onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleAddBranch();
-                            }
-                        }}
-                    />
-                    <MovingBorderButton
-                        onClick={handleAddBranch}
-                        disabled={loading || !newBranch.trim()}
-                        loading={loading}
-                        containerClassName="h-10 w-36"
-                        className="text-[10px] font-bold uppercase tracking-wider"
-                    >
-                        <Plus className="w-4 h-4 mr-2" />
-                        Add Branch
-                    </MovingBorderButton>
-                </div>
-
-                {branches.length === 0 ? (
-                    <EmptyState
-                        title="No additional branches"
-                        description="Only the default branch will be automatically deployed to Production. Add branches like staging or develop to enable preview environments."
-                        icon={GitBranch}
-                    />
-                ) : (
-                    <div className="border border-[var(--border)] rounded-md overflow-hidden divide-y divide-[var(--border)]">
+        <Panel id="branches">
+            <PanelTitle sub={`${currentProject?.defaultBranch || 'The default branch'} always deploys. Add others here.`}>Branches</PanelTitle>
+            <div className="mt-6 grid gap-5">
+                {branches.length > 0 && (
+                    <ul className="divide-y divide-[var(--border)]">
                         {branches.map((branch: string) => (
-                            <div key={branch} className="flex flex-col sm:flex-row sm:items-center justify-between p-4 bg-[var(--background)] gap-4">
-                                <div className="flex items-center gap-2">
-                                    <GitBranch className="w-4 h-4 text-[var(--muted-foreground)]" />
-                                    <span className="font-bold font-mono text-[12px] font-bold">{branch}</span>
-                                </div>
-                                <div className="flex items-center gap-4">
-                                    <div className="flex flex-col gap-1">
-                                        <span className="text-[10px] uppercase font-bold text-[var(--muted-foreground)] tracking-wider px-1">Target Environment</span>
-                                        <SegmentedControl
-                                            options={[
-                                                { value: 'preview', label: 'PREVIEW' },
-                                                { value: 'production', label: 'PRODUCTION' },
-                                            ]}
-                                            value={getEnvTarget(branch)}
-                                            onChange={(v) => handleEnvironmentChange(branch, v)}
-                                        />
-                                    </div>
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={() => handleRemoveBranch(branch)}
-                                        disabled={loading}
-                                        className="text-[var(--muted-foreground)] hover:text-[var(--error)] hover:bg-[var(--error-bg)]"
-                                        title="Remove branch"
-                                    >
-                                        <Trash2 className="w-4 h-4" />
+                            <li key={branch} className="grid gap-3 py-4 first:pt-0">
+                                <div className="flex items-center justify-between gap-3">
+                                    <span className="min-w-0 truncate font-mono">{branch}</span>
+                                    <Button variant="ghost" size="icon" onClick={() => handleRemoveBranch(branch)} disabled={loading} aria-label={`Remove ${branch}`} title="Remove" className="text-[var(--muted-foreground)] hover:text-[var(--error)]">
+                                        <Trash2 className="h-4 w-4" />
                                     </Button>
                                 </div>
-                            </div>
+                                <SegmentedControl
+                                    className="w-full"
+                                    options={[{ value: 'preview', label: 'Preview' }, { value: 'production', label: 'Production' }]}
+                                    value={getEnvTarget(branch)}
+                                    onChange={(v) => handleEnvironmentChange(branch, v)}
+                                />
+                            </li>
                         ))}
-                    </div>
+                    </ul>
                 )}
+                <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); handleAddBranch(); }}>
+                    <Input type="text" aria-label="Branch name" value={newBranch} onChange={(e) => setNewBranch(e.target.value)} placeholder="staging" className="font-mono" />
+                    <Button type="submit" variant="secondary" disabled={!newBranch.trim()} loading={loading}>Add branch</Button>
+                </form>
             </div>
-        </Card>
+        </Panel>
     );
 }

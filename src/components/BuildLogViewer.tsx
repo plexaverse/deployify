@@ -1,102 +1,85 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
-import { RefreshCw, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { Skeleton } from '@/components/ui/skeleton';
+import { useEffect, useRef, useState } from 'react';
+import { Check, Copy } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
+import { Skeleton } from '@/components/ui/skeleton';
 
 interface BuildLogViewerProps {
     logs: string | null;
+    status?: string;
     loading: boolean;
     error: string | null;
     onRetry?: () => void;
-    className?: string;
 }
 
-export function BuildLogViewer({ logs, loading, error, onRetry, className }: BuildLogViewerProps) {
-    const containerRef = useRef<HTMLDivElement>(null);
-    const logsEndRef = useRef<HTMLDivElement>(null);
+export function BuildLogViewer({ logs, status, loading, error, onRetry }: BuildLogViewerProps) {
+    const boxRef = useRef<HTMLDivElement>(null);
+    const followRef = useRef(true);
+    const [copied, setCopied] = useState(false);
 
-    // Auto-scroll to bottom when logs change
+    // Follow new lines, but leave the reader alone once they have scrolled up.
     useEffect(() => {
-        if (logsEndRef.current) {
-            logsEndRef.current.scrollIntoView({ behavior: 'smooth' });
+        const box = boxRef.current;
+        if (box && followRef.current) box.scrollTop = box.scrollHeight;
+    }, [logs]);
+
+    const copy = async () => {
+        try {
+            await navigator.clipboard.writeText(logs || '');
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+        } catch {
+            toast.error('Could not copy the log');
         }
-    }, [logs, error, loading]);
-
-    if (loading && !logs) {
-        return (
-            <div className={cn("flex flex-col gap-2 p-6 h-full bg-[var(--terminal-bg)] overflow-hidden", className)}>
-                {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-                    <div key={i} className="flex gap-4 items-center">
-                        <Skeleton className="h-3 w-28 bg-[var(--terminal-header-bg)] rounded-sm" />
-                        <Skeleton className="h-3 w-full bg-[var(--terminal-header-bg)] rounded-sm" />
-                    </div>
-                ))}
-            </div>
-        );
-    }
-
-    if (!logs && !loading && !error) {
-        return (
-            <div className={cn("flex flex-col items-center justify-center h-full text-[var(--muted-foreground)] bg-[var(--terminal-bg)] p-8 gap-4", className)}>
-                <div className="w-12 h-12 rounded-2xl bg-[var(--muted)]/10 flex items-center justify-center opacity-50">
-                    <RefreshCw className="w-6 h-6 animate-spin" />
-                </div>
-                <div className="space-y-1 text-center">
-                   <p className="text-[13px] font-bold uppercase tracking-wider">Initialization</p>
-                   <p className="text-[13px] font-bold">Waiting for build logs...</p>
-                </div>
-            </div>
-        );
-    }
+    };
 
     return (
-        <div
-            ref={containerRef}
-            className={cn("h-full overflow-y-auto p-6 font-mono text-[12px] font-bold leading-relaxed bg-[var(--terminal-bg)] selection:bg-[var(--primary)]/30", className)}
-        >
-            <div className="flex flex-col space-y-0.5 text-[var(--terminal-foreground)]/80">
+        <div className="on-dark relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[20px] border border-[var(--border)] bg-[var(--terminal-bg)] text-[var(--foreground)]">
+            {logs && (
+                <Button variant="secondary" size="sm" onClick={copy} className="absolute right-3 top-3 z-10 gap-2 bg-[#1c1c24]">
+                    {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                    {copied ? 'Copied' : 'Copy'}
+                </Button>
+            )}
+            <div
+                ref={boxRef}
+                onScroll={(e) => {
+                    const box = e.currentTarget;
+                    followRef.current = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+                }}
+                tabIndex={0}
+                role="log"
+                aria-label="Build log"
+                className="min-h-0 flex-1 overflow-y-auto p-4 font-mono text-[0.8125rem] leading-[1.75] sm:p-5"
+            >
+                {loading && !logs && (
+                    <div className="grid gap-3 pt-1" aria-label="Loading the log">
+                        {[70, 90, 55, 80, 65, 85].map((width) => <Skeleton key={width} className="h-3" style={{ width: `${width}%` }} />)}
+                    </div>
+                )}
+
+                {!logs && !loading && !error && (
+                    <p className="text-[var(--muted-foreground)]">
+                        {status === 'queued' || status === 'building' ? 'Waiting for the first line...' : 'There is no log for this deploy.'}
+                    </p>
+                )}
+
                 {logs?.split('\n').map((line, i) => (
-                    <div key={i} className="break-all whitespace-pre-wrap hover:bg-[var(--terminal-foreground)]/5 transition-colors duration-200 px-2 rounded-sm -mx-2 group flex gap-4">
-                        <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider opacity-30 select-none w-10 text-right">
-                           {(i + 1).toString().padStart(3, '0')}
-                        </span>
-                        <span className="flex-1">{line || '\u00A0'}</span>
+                    <div key={i} className="flex gap-4">
+                        <span className="w-9 shrink-0 select-none text-right text-white/45">{i + 1}</span>
+                        <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-white/85">{line || '\u00A0'}</span>
                     </div>
                 ))}
-            </div>
 
-            {logs && !error && !loading && (
-                <div className="flex items-center gap-2 mt-8 py-3 px-4 rounded-lg bg-[var(--success)]/5 border border-[var(--success)]/10 text-[var(--success)]">
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span className="text-[10px] font-bold uppercase tracking-wider">Build process completed successfully</span>
-                </div>
-            )}
-
-            {error && (
-                <div className="flex flex-col items-start mt-8 p-6 rounded-xl bg-[var(--error)]/5 border border-[var(--error)]/10 gap-4">
-                    <div className="flex items-center gap-2 text-[var(--error)]">
-                        <AlertCircle className="w-5 h-5" />
-                        <span className="text-[10px] font-bold uppercase tracking-wider">Deployment Pipeline Error</span>
+                {error && (
+                    <div className="flex flex-col items-start gap-4 text-[var(--error)]">
+                        <p className="whitespace-pre-wrap break-words">{error}</p>
+                        {onRetry && <Button variant="secondary" size="sm" onClick={onRetry}>Load the log again</Button>}
                     </div>
-                    <p className="text-[13px] font-bold text-[var(--error)]/90 break-all whitespace-pre-wrap">{error}</p>
-                    {onRetry && (
-                        <Button
-                            onClick={onRetry}
-                            variant="secondary"
-                            size="sm"
-                            className="text-[10px] font-bold uppercase tracking-wider h-8 px-4"
-                        >
-                            <RefreshCw className="w-3.5 h-3.5 mr-2" />
-                            Retry Deployment
-                        </Button>
-                    )}
-                </div>
-            )}
-
-            <div ref={logsEndRef} className="h-8" />
+                )}
+            </div>
         </div>
     );
 }
