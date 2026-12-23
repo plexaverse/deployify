@@ -10,7 +10,7 @@ const NativeSelect = React.forwardRef<HTMLSelectElement, NativeSelectProps>(
       <div className="relative w-full">
         <select
           className={cn(
-            "flex h-10 w-full appearance-none rounded-md border border-[var(--border)] bg-[var(--background)] px-3 pr-10 py-2 text-[13px] ring-offset-[var(--background)] placeholder:text-[var(--muted-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 transition-all duration-200 hover:border-[var(--border-hover)] hover:bg-[var(--card-hover)] cursor-pointer uppercase font-bold tracking-wider",
+            "flex cursor-pointer appearance-none h-11 w-full rounded-2xl border border-[var(--border)] bg-[var(--field)] pl-4 pr-10 text-[0.9375rem] text-[var(--foreground)] transition-colors hover:border-[var(--border-hover)] focus-visible:border-[var(--primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]/40 disabled:cursor-not-allowed disabled:opacity-50",
             className
           )}
           ref={ref}

@@ -7,20 +7,20 @@ interface BadgeProps extends React.HTMLAttributes<HTMLDivElement> {
 
 export function Badge({ className, variant = 'default', ...props }: BadgeProps) {
     const variants = {
-        default: 'border-transparent bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-80',
-        secondary: 'border-transparent bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-80',
-        destructive: 'border-transparent bg-[var(--destructive)] text-[var(--destructive-foreground)] hover:opacity-80',
+        default: 'border-transparent bg-[var(--primary)] text-[var(--primary-foreground)]',
+        secondary: 'border-transparent bg-[var(--secondary)] text-[var(--secondary-foreground)]',
+        destructive: 'border-transparent bg-[var(--error-bg)] text-[var(--error)]',
         outline: 'text-[var(--foreground)] border-[var(--border)]',
-        success: 'border-transparent bg-[var(--success-bg)] text-[var(--success)] hover:opacity-80',
-        warning: 'border-transparent bg-[var(--warning-bg)] text-[var(--warning)] hover:opacity-80',
-        info: 'border-transparent bg-[var(--info-bg)] text-[var(--info)] hover:opacity-80',
-        error: 'border-transparent bg-[var(--error-bg)] text-[var(--error)] hover:opacity-80',
+        success: 'border-transparent bg-[var(--success-bg)] text-[var(--success)]',
+        warning: 'border-transparent bg-[var(--warning-bg)] text-[var(--warning)]',
+        info: 'border-transparent bg-[var(--info-bg)] text-[var(--info)]',
+        error: 'border-transparent bg-[var(--error-bg)] text-[var(--error)]',
     };
 
     return (
         <div
             className={cn(
-                'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2',
+                'inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold',
                 variants[variant],
                 className
             )}

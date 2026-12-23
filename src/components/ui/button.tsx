@@ -15,22 +15,22 @@ export const buttonVariants = ({
     className?: string
 }) => {
     const variants = {
-        primary: 'bg-[var(--gradient-primary)] text-[var(--primary-foreground)] hover:opacity-90 shadow-[var(--shadow-md),var(--primary-glow)] hover:shadow-[var(--shadow-lg),var(--primary-glow-hover)] hover:-translate-y-px transition-all duration-200',
-        secondary: 'bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:bg-[var(--card-hover)]',
-        outline: 'border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--card-hover)] hover:text-[var(--foreground)]',
-        ghost: 'hover:bg-[var(--card-hover)] hover:text-[var(--foreground)]',
-        destructive: 'bg-[var(--destructive)] text-[var(--destructive-foreground)] hover:opacity-90 shadow-sm',
+        primary: 'bg-[var(--cta)] text-[var(--cta-foreground)] hover:opacity-90',
+        secondary: 'bg-[var(--secondary)] text-[var(--foreground)] border border-[var(--border)] hover:border-[var(--border-hover)]',
+        outline: 'border border-[var(--border)] bg-[var(--secondary)] text-[var(--foreground)] hover:border-[var(--border-hover)]',
+        ghost: 'text-[var(--foreground)] hover:bg-[var(--secondary)]',
+        destructive: 'bg-[var(--destructive)] text-[var(--destructive-foreground)] hover:opacity-90',
     };
 
     const sizes = {
-        sm: 'h-9 px-3 text-[11px] font-mono font-bold uppercase tracking-[0.18em]',
-        md: 'h-10 px-4 py-2',
-        lg: 'h-11 px-8',
+        sm: 'h-9 px-4 text-sm',
+        md: 'h-11 px-5',
+        lg: 'h-13 px-7',
         icon: 'h-10 w-10',
     };
 
     return cn(
-        'inline-flex items-center justify-center rounded-xl text-[12px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none ring-offset-[var(--background)]',
+        'inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-full text-[0.9375rem] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] focus-visible:ring-offset-2 ring-offset-[var(--background)] disabled:pointer-events-none disabled:opacity-50',
         variants[variant],
         sizes[size],
         className

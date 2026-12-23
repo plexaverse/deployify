@@ -17,7 +17,7 @@ const Switch = React.forwardRef<HTMLInputElement, SwitchProps>(
         {...props}
       />
       <div className={cn(
-        "w-11 h-6 bg-[var(--border)] peer-focus:outline-none rounded-full peer transition-colors peer-checked:bg-[var(--primary)] after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-[var(--primary-foreground)] peer-checked:after:bg-[var(--primary-foreground)] after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full",
+        "h-7 w-12 rounded-full bg-[var(--border-hover)] transition-colors peer-checked:bg-[#7c6ff0] peer-disabled:opacity-50 peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--primary)] after:absolute after:start-[3px] after:top-[3px] after:h-[22px] after:w-[22px] after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:after:translate-x-5 rtl:peer-checked:after:-translate-x-5",
         className
       )}></div>
     </label>

@@ -1,23 +1,21 @@
 import type { Metadata } from "next";
-import { Geist } from "next/font/google";
+import { JetBrains_Mono, Manrope, Urbanist } from "next/font/google";
 import { Toaster } from 'sonner';
 import { ThemeProvider } from '@/components/ThemeProvider';
 import { config, validateConfig } from "@/lib/config";
-import { uiLegibilityAttrs } from "@/lib/ui-legibility";
 import Script from 'next/script';
 import "./globals.css";
 
 // Validate required environment variables on startup (module level)
 validateConfig();
 
-const geist = Geist({
-  subsets: ["latin"],
-  variable: "--font-geist",
-});
+const urbanist = Urbanist({ subsets: ["latin"], variable: "--font-urbanist" });
+const manrope = Manrope({ subsets: ["latin"], variable: "--font-manrope" });
+const jetbrains = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains" });
 
 export const metadata: Metadata = {
-  title: "Deployify - Deploy Next.js Apps to GCP",
-  description: "A self-hosted Vercel-like deployment platform for Next.js applications using Google Cloud Platform",
+  title: "Deployify: git push deploys on Google Cloud",
+  description: "Deployify builds every commit, gives every pull request its own link, and runs your app on Cloud Run.",
   keywords: ["deployment", "nextjs", "gcp", "cloud run", "vercel alternative"],
 };
 
@@ -32,20 +30,13 @@ export default function RootLayout({
     console.error('[Layout] Failed to parse APP_URL:', config.appUrl, e);
   }
 
-  // product-ux-7. In the default 'off' mode this object is empty, every
-  // attribute below renders as undefined, and React omits it — so the markup
-  // is identical to today's until an operator sets UI_LEGIBILITY_MODE.
-  const ui = uiLegibilityAttrs();
-
   return (
     <html
       lang="en"
       suppressHydrationWarning
-      data-ui-contrast={ui.contrast}
-      data-ui-scale={ui.scale}
-      style={ui.style}
+      className={`${urbanist.variable} ${manrope.variable} ${jetbrains.variable}`}
     >
-      <body className={`${geist.variable} antialiased`}>
+      <body className="antialiased">
         <ThemeProvider
           attribute="class"
           defaultTheme="dark"
@@ -54,12 +45,23 @@ export default function RootLayout({
         >
           <a
             href="#main-content"
-            className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-[100] focus:px-4 focus:py-2 focus:bg-[var(--background)] focus:text-[var(--foreground)] focus:rounded-md text-[10px] font-bold uppercase tracking-wider"
+            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-full focus:bg-[var(--cta)] focus:px-5 focus:py-3 focus:font-semibold focus:text-[var(--cta-foreground)]"
           >
             Skip to content
           </a>
           {children}
-          <Toaster position="bottom-right" />
+          <Toaster
+            position="bottom-right"
+            toastOptions={{
+              style: {
+                background: 'var(--popover)',
+                color: 'var(--popover-foreground)',
+                border: '1px solid var(--border)',
+                borderRadius: 20,
+                fontFamily: 'inherit',
+              },
+            }}
+          />
           <Script
             src="/deployify-insights.js"
             data-api-key="dp_37c36f31aeca110699c7cacc6c2476f2b780ca652cc19daa"
