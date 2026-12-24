@@ -5,7 +5,7 @@ import { checkProjectAccess } from '@/middleware/rbac';
 import { checkUsageLimits } from '@/lib/billing/caps';
 import { securityHeaders } from '@/lib/security';
 import { getBranchLatestCommit } from '@/lib/github';
-import { validateRepository } from '@/lib/github/validator';
+import { validateWithWorkingToken } from '@/lib/github/validator';
 import { parseRepoFullName, getProjectSlugForDeployment, generateServiceName } from '@/lib/utils';
 import { isRunningOnGCP, getGcpAccessToken } from '@/lib/gcp/auth';
 import { checkServiceClaim, SERVICE_CLAIM_ERROR } from '@/lib/gcp/service-claim';
@@ -17,9 +17,22 @@ import { sendWebhookNotification } from '@/lib/webhooks';
 import { findSlugSquatConflict } from '@/lib/slug-registry';
 import { abortIfSuperseded, supersedeActiveDeployments, SUPERSEDED_MESSAGE } from '@/lib/deploy-concurrency';
 import { prepareRuntimeIdentity } from '@/lib/gcp/tenant-identity';
+import { GITHUB_SIGN_IN_NEEDED } from '@/lib/action-feedback';
+import type { Project } from '@/types';
 
 interface RouteParams {
     params: Promise<{ id: string }>;
+}
+
+/** The GitHub token saved on the project. A token that cannot be read counts as none. */
+function storedGitToken(project: Project): string | undefined {
+    if (!project.githubToken) return undefined;
+    try {
+        return decrypt(project.githubToken);
+    } catch (error) {
+        console.error(`Could not read the GitHub token saved on project ${project.id}:`, error);
+        return undefined;
+    }
 }
 
 // POST /api/projects/[id]/deploy - Trigger manual deployment
@@ -86,8 +99,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         const { owner, repo } = parseRepoFullName(project.repoFullName);
 
         // Run pre-flight checks
-        const validation = await validateRepository(
-            session.accessToken,
+        // The project keeps the token of its creator's latest sign-in. It stands in for this
+        // session's own token only for that same person: anyone else must have their own access.
+        const { validation, accessToken: gitHubToken } = await validateWithWorkingToken(
+            [session.accessToken, project.userId === session.user.id ? storedGitToken(project) : undefined],
             owner,
             repo,
             project.framework,
@@ -96,7 +111,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
         if (!validation.valid) {
             return NextResponse.json(
-                { error: validation.error || 'Repository validation failed' },
+                {
+                    error: validation.error || 'Repository validation failed',
+                    ...(validation.tokenRejected ? { code: GITHUB_SIGN_IN_NEEDED } : {}),
+                },
                 { status: 400, headers: securityHeaders }
             );
         }
@@ -122,7 +140,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
         try {
             const latestCommit = await getBranchLatestCommit(
-                session.accessToken,
+                gitHubToken,
                 owner,
                 repo,
                 branch
@@ -210,9 +228,6 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
                     branch,
                 });
 
-                // Decrypt GitHub token if present
-                const projectGitToken = project.githubToken ? decrypt(project.githubToken) : undefined;
-
                 // Determine project slug for deployment
                 const projectSlug = getProjectSlugForDeployment(project, deployment);
 
@@ -252,7 +267,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
                     needsVpc,
                     vpcNetwork,
                     vpcSubnet,
-                    gitToken: session?.accessToken ?? projectGitToken ?? undefined,
+                    gitToken: gitHubToken,
                     projectRegion: project.region, // Use project's selected region
                     framework: project.framework,
                     buildCommand: project.buildCommand,
@@ -302,7 +317,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
                     project.emailNotifications,
                     project.repoFullName,
                     undefined,
-                    session.accessToken
+                    gitHubToken
                 );
 
                 return NextResponse.json(

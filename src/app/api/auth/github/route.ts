@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { createGitHubOAuthUrl, generateOAuthState } from '@/lib/auth';
 import { config } from '@/lib/config';
+import { AFTER_LOGIN_COOKIE, safeDashboardPath } from '@/lib/security/after-login';
 import { normalizeCliCallbackPort, normalizeCliState } from '@/lib/security/cli-callback';
 
 export async function GET(request: NextRequest) {
@@ -25,6 +26,19 @@ export async function GET(request: NextRequest) {
             maxAge: 60 * 10, // 10 minutes
             path: '/',
         });
+
+        const next = safeDashboardPath(searchParams.get('next'));
+        if (next) {
+            cookieStore.set(AFTER_LOGIN_COOKIE, next, {
+                httpOnly: true,
+                secure: process.env.NODE_ENV === 'production',
+                sameSite: 'lax',
+                maxAge: 60 * 10, // 10 minutes
+                path: '/',
+            });
+        } else {
+            cookieStore.delete(AFTER_LOGIN_COOKIE);
+        }
 
         // Store CLI context if present
         if (cli && port) {

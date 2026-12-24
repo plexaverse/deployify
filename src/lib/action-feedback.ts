@@ -29,6 +29,9 @@
  * the product owner wants it; it cannot be flipped without a redeploy either way.
  */
 
+/** `code` of a failed deploy that a new sign-in with GitHub fixes. */
+export const GITHUB_SIGN_IN_NEEDED = 'github_sign_in_needed';
+
 export type DeployActionFeedbackMode = 'legacy' | 'accurate';
 
 /** Normalised outcome of a mutating dashboard fetch. */
@@ -38,6 +41,8 @@ export interface ActionResult {
     status: number;
     /** User-facing failure text. Only set when ok === false. */
     error?: string;
+    /** Machine-readable reason, when the server gave one. */
+    code?: string;
     /** Informational text taken from a 2xx body (e.g. the supersede notice). */
     message?: string;
     /** The API accepted the call but did no work (201 + a deployment already cancelled). */
@@ -89,9 +94,11 @@ export function toActionResult(
     fallbackError: string
 ): ActionResult {
     if (!ok) {
+        const code = readString(body, 'code');
         return {
             ok: false,
             status,
+            ...(code ? { code } : {}),
             // Every failing handler in the deploy route replies { error: string }.
             // `message` is the secondary field on the Cloud Build 500.
             error: readString(body, 'error') || readString(body, 'message') || fallbackError,

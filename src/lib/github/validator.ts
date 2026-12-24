@@ -1,8 +1,10 @@
-import { getRepoContents } from '@/lib/github';
+import { listRepoFolder } from '@/lib/github';
 
 export interface ValidationResult {
     valid: boolean;
     error?: string;
+    /** GitHub refused the token itself, so a newer sign-in can fix it. */
+    tokenRejected?: boolean;
 }
 
 interface RepoContent {
@@ -86,6 +88,25 @@ export function validateRepoContents(contents: RepoContent[], framework?: string
     return { valid: true };
 }
 
+/** What to tell the user when GitHub did not list the folder. */
+export function describeGitHubFailure(status: number | undefined, repoFullName: string, folder: string): ValidationResult {
+    if (status === 401) {
+        return { valid: false, tokenRejected: true, error: 'GitHub no longer accepts your sign-in. Sign in again, then deploy.' };
+    }
+    if (status === 404) {
+        return {
+            valid: false,
+            error: folder
+                ? `GitHub does not show the folder "${folder}" in ${repoFullName}. Check the root folder in the project settings and your access to the repository.`
+                : `GitHub does not show ${repoFullName} to your account. Check that it still exists and that you have access.`,
+        };
+    }
+    if (status === 403 || status === 429) {
+        return { valid: false, error: `GitHub did not allow reading ${repoFullName}. It may be limiting requests, or your organization may block this app. Try again in a few minutes.` };
+    }
+    return { valid: false, error: 'GitHub did not answer. Try again in a minute.' };
+}
+
 /**
  * Fetches repository contents and validates them.
  */
@@ -97,15 +118,37 @@ export async function validateRepository(
     rootDirectory: string = ''
 ): Promise<ValidationResult> {
     try {
-        const contents = await getRepoContents(accessToken, owner, repo, rootDirectory);
+        const contents = await listRepoFolder(accessToken, owner, repo, rootDirectory);
 
-        if (!contents || contents.length === 0) {
-             return { valid: false, error: 'Repository directory is empty or could not be accessed.' };
+        if (contents.length === 0) {
+            return { valid: false, error: `There are no files in ${rootDirectory ? `the folder "${rootDirectory}" of ` : ''}${owner}/${repo}.` };
         }
 
         return validateRepoContents(contents, framework);
     } catch (error) {
-        console.error('Error validating repository:', error);
-        return { valid: false, error: 'Failed to validate repository contents. Please check your permissions.' };
+        const status = (error as { status?: number })?.status;
+        console.error(`[GitHub] Could not check ${owner}/${repo} before a deploy (status ${status ?? 'unknown'})`);
+        return describeGitHubFailure(status, `${owner}/${repo}`, rootDirectory);
     }
+}
+
+/**
+ * Checks the repository with the first token GitHub still accepts, and says which one that was.
+ * Every sign-in gets its own GitHub token, and GitHub can drop an older one while the session
+ * that holds it goes on. Only a refused token leads to the next: "no access" stays the answer.
+ */
+export async function validateWithWorkingToken(
+    tokens: (string | null | undefined)[],
+    owner: string,
+    repo: string,
+    framework?: string | null,
+    rootDirectory: string = ''
+): Promise<{ validation: ValidationResult; accessToken: string }> {
+    const candidates = [...new Set(tokens.filter((token): token is string => !!token))];
+    let validation: ValidationResult = describeGitHubFailure(401, `${owner}/${repo}`, rootDirectory);
+    for (const accessToken of candidates) {
+        validation = await validateRepository(accessToken, owner, repo, framework, rootDirectory);
+        if (!validation.tokenRejected) return { validation, accessToken };
+    }
+    return { validation, accessToken: candidates[0] || '' };
 }

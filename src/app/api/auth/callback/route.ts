@@ -7,6 +7,7 @@ import { getUserById, hasPendingInvite, refreshProjectGitTokens, upsertUser } fr
 import { config } from '@/lib/config';
 import { logAuditEvent } from '@/lib/audit';
 import { buildCliCallbackUrl } from '@/lib/security/cli-callback';
+import { AFTER_LOGIN_COOKIE, safeDashboardPath } from '@/lib/security/after-login';
 
 const COOKIE_NAME = 'deployify_session';
 
@@ -121,7 +122,9 @@ export async function GET(request: NextRequest) {
         }
 
         // Create redirect response (standard browser flow)
-        const response = NextResponse.redirect(new URL('/dashboard', config.appUrl));
+        const next = safeDashboardPath(cookieStore.get(AFTER_LOGIN_COOKIE)?.value);
+        const response = NextResponse.redirect(new URL(next || '/dashboard', config.appUrl));
+        response.cookies.delete(AFTER_LOGIN_COOKIE);
 
         // On Cloud Run, NODE_ENV might not be 'production', so check appUrl instead
         const isSecure = config.appUrl.startsWith('https://');

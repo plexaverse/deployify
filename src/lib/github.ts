@@ -212,10 +212,8 @@ export async function exchangeCodeForToken(code: string): Promise<string> {
     return data.access_token;
 }
 
-/**
- * Get repository contents (for detecting framework)
- */
-export async function getRepoContents(
+/** What is in a folder of a repository. Throws GitHub's own error when it refuses. */
+export async function listRepoFolder(
     accessToken: string,
     owner: string,
     repo: string,
@@ -228,24 +226,23 @@ export async function getRepoContents(
             { name: 'src', type: 'dir' },
         ];
     }
-    const octokit = createGitHubClient(accessToken);
+    const { data } = await createGitHubClient(accessToken).repos.getContent({ owner, repo, path });
+    return Array.isArray(data) ? data.map((item) => ({ name: item.name, type: item.type })) : [];
+}
 
+/** The same list for callers that only look for a file: empty when GitHub does not give one. */
+export async function getRepoContents(
+    accessToken: string,
+    owner: string,
+    repo: string,
+    path: string = ''
+): Promise<{ name: string; type: string }[]> {
     try {
-        const { data } = await octokit.repos.getContent({
-            owner,
-            repo,
-            path,
-        });
-
-        if (Array.isArray(data)) {
-            return data.map(item => ({
-                name: item.name,
-                type: item.type,
-            }));
-        }
-
-        return [];
-    } catch {
+        return await listRepoFolder(accessToken, owner, repo, path);
+    } catch (error) {
+        const status = (error as { status?: number })?.status;
+        // A folder that is not there is a normal answer here.
+        if (status !== 404) console.warn(`[GitHub] Could not list a folder of ${owner}/${repo} (status ${status ?? 'unknown'})`);
         return [];
     }
 }

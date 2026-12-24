@@ -25,6 +25,11 @@ describe('resolveDeployActionFeedbackMode', () => {
 });
 
 describe('toActionResult', () => {
+    it('keeps the reason code of a failure and adds none when there is none', () => {
+        assert.strictEqual(toActionResult(400, false, { error: 'x', code: 'github_sign_in_needed' }, 'f').code, 'github_sign_in_needed');
+        assert.ok(!('code' in toActionResult(400, false, { error: 'x' }, 'f')));
+    });
+
     it('surfaces the usage-cap 403 body from /api/projects/[id]/deploy', () => {
         const result = toActionResult(
             403,

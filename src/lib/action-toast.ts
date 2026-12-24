@@ -1,6 +1,7 @@
 import { toast } from 'sonner';
 import {
     describeActionResult,
+    GITHUB_SIGN_IN_NEEDED,
     type ActionResult,
     type ActionToastCopy,
 } from '@/lib/action-feedback';
@@ -17,7 +18,16 @@ export function toastActionResult(
     const feedback = describeActionResult(result, copy);
     switch (feedback.kind) {
         case 'error':
-            toast.error(feedback.text, { id: toastId });
+            toast.error(feedback.text, {
+                id: toastId,
+                ...(result.code === GITHUB_SIGN_IN_NEEDED ? {
+                    duration: 20_000,
+                    action: {
+                        label: 'Sign in again',
+                        onClick: () => window.location.assign(`/api/auth/github?next=${encodeURIComponent(window.location.pathname)}`),
+                    },
+                } : {}),
+            });
             return;
         case 'warning':
             toast.warning(feedback.text, { id: toastId });
