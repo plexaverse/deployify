@@ -63,6 +63,42 @@ export async function getService(
     };
 }
 
+/** The newest of the versions that were created between two moments. */
+export function newestRevisionBetween(
+    revisions: { name?: string; createTime?: string }[],
+    from: string,
+    to: string
+): string | undefined {
+    const start = new Date(from).getTime();
+    const end = new Date(to).getTime();
+    return revisions
+        .map((revision) => ({ name: revision.name, at: new Date(revision.createTime || '').getTime() }))
+        .filter((revision) => revision.name && revision.at >= start && revision.at <= end)
+        .sort((a, b) => b.at - a.at)[0]?.name;
+}
+
+/**
+ * The version a build made, found by the time the build ran. A build's result can be read long
+ * after it ended, and by then the service's latest version may belong to a newer build.
+ */
+export async function getRevisionOfBuild(
+    serviceName: string,
+    accessToken: string,
+    projectRegion: string | null | undefined,
+    startTime: string,
+    finishTime: string
+): Promise<string | undefined> {
+    const region = projectRegion || config.gcp.region || process.env.GCP_REGION || 'asia-south1';
+    const gcpProjectId = config.gcp.projectId || process.env.GCP_PROJECT_ID;
+    const response = await fetch(
+        `${CLOUD_RUN_API}/${gcpPath`projects/${gcpProjectId}/locations/${region}/services/${serviceName}`}/revisions?pageSize=100`,
+        { headers: { 'Authorization': `Bearer ${accessToken}` } }
+    );
+    if (!response.ok) throw new Error(`Failed to list Cloud Run revisions (${response.status})`);
+    const data = await response.json();
+    return newestRevisionBetween(data.revisions || [], startTime, finishTime);
+}
+
 /**
  * Delete a Cloud Run service
  */

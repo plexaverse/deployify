@@ -132,6 +132,22 @@ describe('build cache', () => {
         assert.ok(!/--cache-from '?[^ ]*docker\.pkg\.dev/.test(text));
         assert.ok(text.includes("--label 'deployify.project=proj_1'"));
     });
+
+    // A layer from an earlier image made Docker build the whole app twice in every deploy.
+    test('the generated Dockerfile is built without an earlier image, so its second pass reuses the first', () => {
+        const builds = generate().filter((s) => s.args[1]?.includes('docker build'));
+        assert.strictEqual(builds.length, 2);
+        assert.ok(builds[1].args[1].includes('--target builder'));
+        assert.deepStrictEqual(builds[0].env, builds[1].env);
+        assert.ok(!scripts(generate()).includes('--cache-from'));
+        assert.ok(!scripts(generate()).includes('docker pull'));
+    });
+
+    test('a Dockerfile of the tenant still reuses the earlier image, once its owner was checked', () => {
+        const text = scripts(generate({ framework: 'docker' }));
+        assert.ok(text.includes('--cache-from dfy-verified-cache:latest'));
+        assert.ok(text.indexOf('docker inspect') < text.indexOf('--cache-from'));
+    });
 });
 
 describe('tenant database commands', () => {

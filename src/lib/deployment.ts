@@ -1,7 +1,7 @@
 import { config } from '@/lib/config';
 import { updateDeployment, updateProject, getDeploymentById, getProjectById } from '@/lib/db';
 import { getBuildStatus, mapBuildStatusToDeploymentStatus, getCloudRunServiceUrl } from '@/lib/gcp/cloudbuild';
-import { getService } from '@/lib/gcp/cloudrun';
+import { getRevisionOfBuild, getService } from '@/lib/gcp/cloudrun';
 import { ensureEphemeralDatabase } from '@/lib/gcp/cloudsql';
 import { getGcpAccessToken, getGcpProjectNumber } from '@/lib/gcp/auth';
 import { pruneProjectImages } from '@/lib/gcp/artifacts';
@@ -13,6 +13,21 @@ import { createPRComment, createDeploymentStatus } from '@/lib/github';
 import { parseRepoFullName, formatDuration, generateServiceName } from '@/lib/utils';
 import { finalizeDeploymentOnce } from '@/lib/deployment-finalize';
 import type { Deployment } from '@/types';
+
+/**
+ * How long a deployment may stay open when Cloud Build cannot be asked about it. Longer than
+ * any build can take: an hour in the queue and an hour of running are the most we allow.
+ */
+export const UNREADABLE_BUILD_LIMIT_MS = 3 * 60 * 60 * 1000;
+
+/** Every way a build can end without having worked, in the words the dashboard shows. */
+const FAILED_BUILDS: Record<string, string> = {
+    FAILURE: 'Build failure',
+    TIMEOUT: 'Build timeout',
+    CANCELLED: 'Build cancelled',
+    INTERNAL_ERROR: 'Google Cloud Build had an internal error. Deploy again.',
+    EXPIRED: 'The build waited in the queue for too long. Deploy again.',
+};
 
 /**
  * Synchronize the deployment status with Cloud Build.
@@ -42,47 +57,29 @@ export async function syncDeploymentStatus(
         return deployment;
     }
 
-    // Check for timeout (30 minutes) based on creation time
-    const timeoutMs = 30 * 60 * 1000;
-    if (Date.now() - new Date(deployment.createdAt).getTime() > timeoutMs) {
-        const errorMessage = 'Build timed out';
-        const claim = await finalizeDeploymentOnce(deploymentId, {
-            status: 'error',
-            errorMessage: errorMessage,
-        });
-
-        if (!claim.won) {
-            // Another poller already finalized this row. Hand back what it wrote - one extra
-            // read, only on an actual race - so the API response stays exactly as complete as
-            // it is today, and send no second webhook or email.
-            return (await getDeploymentById(deploymentId)) || deployment;
-        }
-
-        if (webhookUrl) {
-            const name = projectName || projectSlug;
-            const message = `🚨 **Build Timed Out** for project **${name}**`;
-            await sendWebhookNotification(webhookUrl, {
-                content: message,
-                text: message,
-            });
-        }
-
-        if (emailNotifications && userEmail) {
-            const name = projectName || projectSlug;
-            await sendEmail({
-                to: userEmail,
-                subject: `Deployment Failed: ${name}`,
-                html: `<p>Your deployment for <strong>${name}</strong> timed out.</p>`,
-            });
-        }
-        return { ...deployment, status: 'error', errorMessage };
-    }
-
     // Determine effective region for URL construction
     const region = projectRegion || config.gcp.region;
 
+    // Cloud Build is the only one that knows how a build went, and it ends every build itself
+    // when the time limit is up. The age of the row says nothing: a build may run for an hour,
+    // and its result is often read long after it ended.
+    let build: Awaited<ReturnType<typeof getBuildStatus>>;
     try {
-        const { status, startTime, finishTime } = await getBuildStatus(buildId, projectRegion);
+        build = await getBuildStatus(buildId, projectRegion);
+    } catch (e) {
+        console.error(`Could not read build ${buildId} of deployment ${deploymentId}:`, e);
+        if (Date.now() - new Date(deployment.createdAt).getTime() <= UNREADABLE_BUILD_LIMIT_MS) {
+            return deployment;
+        }
+        const errorMessage = 'The result of this build could not be read from Google Cloud.';
+        const claim = await finalizeDeploymentOnce(deploymentId, { status: 'error', errorMessage });
+        return claim.won
+            ? { ...deployment, status: 'error', errorMessage }
+            : (await getDeploymentById(deploymentId)) || deployment;
+    }
+
+    try {
+        const { status, startTime, finishTime } = build;
         const deploymentStatus = mapBuildStatusToDeploymentStatus(status);
 
         if (status === 'SUCCESS') {
@@ -93,14 +90,15 @@ export async function syncDeploymentStatus(
             // Get project number for fallback URL
             const projectNumber = config.gcp.projectNumber || (await getGcpProjectNumber(config.gcp.projectId)) || 'unknown';
 
-            // Fetch latest revision
-            let latestRevision: string | undefined;
+            // The version this build made, which a later rollback goes back to
+            let revision: string | undefined;
             try {
                 const gcpAccessToken = await getGcpAccessToken();
-                const service = await getService(serviceName, gcpAccessToken, projectRegion);
-                if (service) {
-                    latestRevision = service.latestRevision;
+                if (startTime && finishTime) {
+                    revision = await getRevisionOfBuild(serviceName, gcpAccessToken, projectRegion, startTime, finishTime)
+                        .catch((e) => { console.error('Failed to list service revisions:', e); return undefined; });
                 }
+                revision ??= (await getService(serviceName, gcpAccessToken, projectRegion))?.latestRevision;
             } catch (e) {
                 console.error('Failed to fetch service revision:', e);
             }
@@ -124,7 +122,7 @@ export async function syncDeploymentStatus(
                 status: 'ready',
                 url: effectiveUrl,
                 readyAt: now,
-                cloudRunRevision: latestRevision,
+                cloudRunRevision: revision,
                 buildDurationMs,
             });
 
@@ -232,12 +230,12 @@ export async function syncDeploymentStatus(
                 status: 'ready',
                 url: effectiveUrl,
                 readyAt: now,
-                cloudRunRevision: latestRevision,
+                cloudRunRevision: revision,
                 buildDurationMs
             };
 
-        } else if (status === 'FAILURE' || status === 'TIMEOUT' || status === 'CANCELLED') {
-            const errorMessage = `Build ${status.toLowerCase()}`;
+        } else if (status in FAILED_BUILDS) {
+            const errorMessage = FAILED_BUILDS[status];
             const claim = await finalizeDeploymentOnce(deploymentId, {
                 status: deploymentStatus,
                 errorMessage: errorMessage,

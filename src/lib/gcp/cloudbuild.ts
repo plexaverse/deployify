@@ -457,7 +457,7 @@ for (const f of files) {
         // branch images are named after a slug that another project could also produce, and a
         // cached layer runs as part of this build. `--label` on the command line wins over a
         // LABEL in the Dockerfile, so a tenant cannot forge the owner.
-        {
+        ...(isDockerFramework ? [{
             name: 'gcr.io/cloud-builders/docker',
             entrypoint: 'bash',
             args: [
@@ -467,7 +467,7 @@ for (const f of files) {
                 `[ "$$(docker inspect -f '{{index .Config.Labels "${IMAGE_OWNER_LABEL}"}}' ${latestImageName})" = ${escapeBashArg(deployifyProjectId || '')} ] && ` +
                 `docker tag ${latestImageName} ${VERIFIED_CACHE_IMAGE} || echo "No earlier image from this project to reuse"`,
             ],
-        },
+        }] : []),
         // Build the Docker image with build-time env vars and caching
         {
             name: 'gcr.io/cloud-builders/docker',
@@ -477,7 +477,11 @@ for (const f of files) {
                 dockerBuildCommand(
                     '-t', escapeBashArg(imageName),
                     '-t', escapeBashArg(latestImageName),
-                    '--cache-from', VERIFIED_CACHE_IMAGE,
+                    // Only for a tenant's own Dockerfile. The generated one has several stages,
+                    // and the published image holds just the last, so there is nothing useful to
+                    // reuse. Worse, one layer taken from it cut the 'builder' build further down
+                    // off from this build's layers, and the whole app was built a second time.
+                    ...(isDockerFramework ? ['--cache-from', VERIFIED_CACHE_IMAGE] : []),
                     '--label', escapeBashArg(`${IMAGE_OWNER_LABEL}=${deployifyProjectId || ''}`),
                     '-f', escapeBashArg(`${workDir}/Dockerfile`),
                 )
@@ -805,7 +809,7 @@ export async function getBuildStatus(
     buildId: string,
     projectRegion?: string | null
 ): Promise<{
-    status: 'QUEUED' | 'WORKING' | 'SUCCESS' | 'FAILURE' | 'TIMEOUT' | 'INTERNAL_ERROR' | 'CANCELLED' | 'STATUS_UNKNOWN';
+    status: 'QUEUED' | 'WORKING' | 'SUCCESS' | 'FAILURE' | 'TIMEOUT' | 'INTERNAL_ERROR' | 'EXPIRED' | 'CANCELLED' | 'STATUS_UNKNOWN';
     logUrl: string;
     startTime?: string;
     finishTime?: string;
@@ -860,6 +864,7 @@ export function mapBuildStatusToDeploymentStatus(
         case 'FAILURE':
         case 'TIMEOUT':
         case 'INTERNAL_ERROR':
+        case 'EXPIRED':
             return 'error';
         case 'CANCELLED':
             return 'cancelled';
